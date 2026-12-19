@@ -1,0 +1,6 @@
+{
+  "name": "JayZee Signal AI",
+  "description": "Institutional AI trading signal platform for XAUUSD (Gold) and BTCUSD (Bitcoin) combining live market data, technical confirmation, liquidity heatmaps, order-flow footprints, macro news sentiment, and risk-managed trade setups.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

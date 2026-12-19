@@ -1,0 +1,194 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {
+  calcATR,
+  calcEMA,
+  calcMACD,
+  calcRSI,
+  runTechnicalConfirmation,
+} from '../src/lib/indicators.ts';
+import { calculateRiskReward } from '../src/lib/risk.ts';
+import { mergeModuleScores } from '../src/lib/engine.ts';
+import { evaluateSignalOutcome, computePerformanceStats } from '../src/lib/tracking.ts';
+import type { Candle, FootprintReport, HeatmapReport, NewsReport, StoredSignal } from '../src/lib/types.ts';
+
+function makeTrendingCandles(count: number, start = 2500, step = 2): Candle[] {
+  const baseTime = Date.UTC(2026, 0, 1);
+  return Array.from({ length: count }, (_, i) => {
+    const close = start + i * step + Math.sin(i * 0.5) * 3;
+    const open = close - step * 0.6;
+    return {
+      time: baseTime + i * 3600 * 1000,
+      open,
+      high: Math.max(open, close) + 2.5,
+      low: Math.min(open, close) - 2.0,
+      close,
+      volume: 100 + (i % 15) * 10,
+    };
+  });
+}
+
+test('indicators compute expected EMA, RSI, MACD, and ATR values', () => {
+  const candles = makeTrendingCandles(220, 2400, 1.5);
+  const closes = candles.map((c) => c.close);
+
+  const ema20 = calcEMA(closes, 20);
+  const ema50 = calcEMA(closes, 50);
+  const ema200 = calcEMA(closes, 200);
+  assert.ok(ema20 > ema50 && ema50 > ema200, 'EMA stack should be bullish in uptrend');
+
+  const rsi = calcRSI(closes, 14);
+  assert.ok(rsi > 50 && rsi <= 100, `Expected bullish RSI > 50, got ${rsi}`);
+
+  const macd = calcMACD(closes);
+  assert.ok(Number.isFinite(macd.macd) && Number.isFinite(macd.signal));
+
+  const atr = calcATR(candles, 14);
+  assert.ok(atr > 0, 'ATR should be positive');
+
+  const tech = runTechnicalConfirmation(candles, 'XAUUSD');
+  assert.ok(tech.score > 0, `Expected positive technical score, got ${tech.score}`);
+  assert.equal(tech.emaAlignment, 'BULLISH');
+});
+
+test('risk-reward calculator computes accurate XAUUSD lots, BTC units, and rule warnings', () => {
+  const gold = calculateRiskReward({
+    symbol: 'XAUUSD',
+    balance: 10000,
+    riskPct: 1,
+    entry: 2650,
+    stopLoss: 2640,
+    takeProfit: 2670,
+    minRR: 1.5,
+  });
+  assert.equal(gold.direction, 'LONG');
+  assert.equal(gold.riskAmount, 100);
+  assert.equal(gold.rewardAmount, 200);
+  assert.equal(gold.rrRatio, 2);
+  assert.equal(gold.positionSizeUnits, 10); // 10 oz
+  assert.equal(gold.lotSize, 0.1); // 0.1 standard lots (100 oz)
+  assert.equal(gold.allowed, true);
+
+  const badRR = calculateRiskReward({
+    symbol: 'BTCUSD',
+    balance: 5000,
+    riskPct: 3, // exceeds default 2% max
+    entry: 90000,
+    stopLoss: 89000,
+    takeProfit: 90800, // 0.8 R:R < 1.5
+    maxRiskPct: 2,
+    minRR: 1.5,
+  });
+  assert.equal(badRR.allowed, false);
+  assert.ok(badRR.warnings.length >= 2);
+});
+
+test('signal engine merges module scores with normalized weights into BUY/SELL/NO_TRADE', () => {
+  const candles = makeTrendingCandles(140, 90000, 120);
+  const tech = runTechnicalConfirmation(candles, 'BTCUSD');
+
+  const heatmap: HeatmapReport = {
+    symbol: 'BTCUSD',
+    source: 'Test',
+    isProxy: false,
+    rows: [],
+    imbalancePct: 20,
+    strongestBidWall: 95000,
+    strongestAskWall: 99000,
+    volatilityBySession: [],
+    score: 40,
+    confidence: 70,
+    summary: 'Bid heavy',
+  };
+
+  const footprint: FootprintReport = {
+    symbol: 'BTCUSD',
+    source: 'Test',
+    isProxy: false,
+    levels: [],
+    totalBidVolume: 100,
+    totalAskVolume: 160,
+    sessionDelta: 60,
+    cumulativeDeltaSeries: [],
+    buyImbalanceCount: 3,
+    sellImbalanceCount: 0,
+    score: 50,
+    confidence: 75,
+    summary: 'Buy delta dominant',
+  };
+
+  const news: NewsReport = {
+    items: [],
+    score: 25,
+    confidence: 65,
+    highImpactActive: false,
+    noTradeWindow: false,
+    sourceStatus: 'LIVE',
+    lastUpdated: Date.now(),
+    summary: 'Constructive flow',
+  };
+
+  const merged = mergeModuleScores({
+    technical: tech,
+    heatmap,
+    footprint,
+    news,
+    weights: { technical: 0.4, heatmap: 0.2, footprint: 0.2, news: 0.2, llm: 0 },
+  });
+  assert.equal(merged.direction, 'BUY');
+  assert.ok(merged.combinedScore > 18);
+});
+
+test('outcome evaluator marks TP1/SL hits and computes real performance stats', () => {
+  const baseSignal: StoredSignal = {
+    id: 'sig-1',
+    createdAt: Date.UTC(2026, 2, 1),
+    expiresAt: Date.UTC(2026, 2, 2),
+    symbol: 'XAUUSD',
+    timeframe: 'H1',
+    direction: 'BUY',
+    confidence: 74,
+    combinedScore: 42,
+    dataSource: 'Test',
+    isProxy: false,
+    spotPrice: 2650,
+    tradePlan: {
+      entryType: 'MARKET',
+      entryPrice: 2650,
+      entryZoneLow: 2648,
+      entryZoneHigh: 2652,
+      stopLoss: 2640,
+      invalidationPrice: 2638,
+      tp1: 2665,
+      tp2: 2674,
+      tp3: 2685,
+      rrTp1: 1.5,
+      rrTp2: 2.4,
+      rrTp3: 3.5,
+      atrRiskMultiple: 1.5,
+      passesMinRR: true,
+      minRRRequired: 1.5,
+    },
+    modules: [],
+    reasons: [],
+    warnings: [],
+    outcome: 'OPEN',
+  };
+
+  const tpHit = evaluateSignalOutcome(baseSignal, 2666, Date.UTC(2026, 2, 1, 5));
+  assert.equal(tpHit.outcome, 'TP1_HIT');
+  assert.equal(tpHit.realizedRR, 1.5);
+
+  const slHit = evaluateSignalOutcome(baseSignal, 2639, Date.UTC(2026, 2, 1, 5));
+  assert.equal(slHit.outcome, 'SL_HIT');
+  assert.equal(slHit.realizedRR, -1);
+
+  const stats = computePerformanceStats([
+    { ...baseSignal, outcome: 'TP1_HIT', realizedRR: 1.5, closedAt: Date.UTC(2026, 2, 1, 5) },
+    { ...baseSignal, id: 'sig-2', outcome: 'SL_HIT', realizedRR: -1, closedAt: Date.UTC(2026, 2, 1, 8) },
+  ]);
+  assert.equal(stats.winRatePct, 50);
+  assert.equal(stats.profitFactor, 1.5);
+  assert.equal(stats.netR, 0.5);
+  assert.equal(stats.maxDrawdownR, 1);
+});

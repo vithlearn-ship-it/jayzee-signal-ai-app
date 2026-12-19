@@ -1,0 +1,86 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum SymbolPair {
+  XAUUSD
+  BTCUSD
+}
+
+enum Timeframe {
+  M5
+  M15
+  H1
+  H4
+  D1
+}
+
+enum SignalDirection {
+  BUY
+  SELL
+  NO_TRADE
+}
+
+enum EntryType {
+  MARKET
+  LIMIT
+}
+
+enum SignalOutcome {
+  OPEN
+  TP1_HIT
+  TP2_HIT
+  TP3_HIT
+  SL_HIT
+  EXPIRED
+  CANCELLED
+}
+
+model Signal {
+  id                String          @id @default(uuid())
+  createdAt         DateTime        @default(now())
+  expiresAt         DateTime
+  closedAt          DateTime?
+  symbol            SymbolPair
+  timeframe         Timeframe
+  direction         SignalDirection
+  confidence        Int
+  combinedScore     Int
+  dataSource        String
+  isProxy           Boolean         @default(false)
+  spotPrice         Float
+  entryType         EntryType
+  entryPrice        Float
+  entryZoneLow      Float
+  entryZoneHigh     Float
+  stopLoss          Float
+  invalidationPrice Float
+  tp1               Float
+  tp2               Float
+  tp3               Float
+  rrTp1             Float
+  rrTp2             Float
+  rrTp3             Float
+  modules           Json
+  reasons           Json
+  warnings          Json
+  llmBias           String?
+  llmScenario       String?
+  outcome           SignalOutcome   @default(OPEN)
+  exitPrice         Float?
+  realizedRR        Float?
+
+  @@index([symbol, timeframe, createdAt])
+  @@index([outcome])
+}
+
+model EngineConfig {
+  id        String   @id @default("default")
+  weights   Json
+  updatedAt DateTime @updatedAt
+}

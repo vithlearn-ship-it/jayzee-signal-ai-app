@@ -1,0 +1,280 @@
+import 'dotenv/config';
+import express from 'express';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { createServer as createViteServer } from 'vite';
+import { calculateRiskReward } from './src/lib/risk.ts';
+import { computePerformanceStats } from './src/lib/tracking.ts';
+import {
+  GenerateSignalRequestSchema,
+  RiskCalcInputSchema,
+  SymbolSchema,
+  TimeframeSchema,
+  UpdateSignalOutcomeSchema,
+  WeightsSchema,
+} from './src/lib/validation.ts';
+import { getLLMConfigStatus, runLLMAutoAnalysis } from './src/server/llm.ts';
+import { log } from './src/server/logger.ts';
+import { fetchNewsReport } from './src/server/news.ts';
+import {
+  deleteSignal,
+  getSignalById,
+  getSignals,
+  getWeights,
+  setWeights,
+  updateSignal,
+} from './src/server/store.ts';
+import {
+  addSSEClient,
+  buildMarketSnapshot,
+  evaluateAndOptionallySaveSignal,
+  getLastTickers,
+  startBackgroundWorker,
+} from './src/server/worker.ts';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
+const PORT = Number(process.env.PORT ?? 3000) || 3000;
+const isProd = process.env.NODE_ENV === 'production';
+
+async function bootstrap() {
+  const app = express();
+  app.disable('x-powered-by');
+  app.use(express.json({ limit: '1mb' }));
+
+  // Health endpoint for Docker / Railway / Render / PM2
+  app.get('/api/health', (_req, res) => {
+    const tickers = getLastTickers();
+    res.json({
+      status: 'ok',
+      service: 'JayZee Signal AI',
+      uptimeSec: Math.round(process.uptime()),
+      timestamp: new Date().toISOString(),
+      llm: getLLMConfigStatus(),
+      liveFeeds: {
+        BTCUSD: tickers.BTCUSD?.status ?? 'WARMING',
+        XAUUSD: tickers.XAUUSD?.status ?? 'WARMING',
+      },
+      storedSignals: getSignals().length,
+    });
+  });
+
+  // Real-time Server-Sent Events stream (live prices, signals, outcomes)
+  app.get('/api/stream', (req, res) => {
+    res.setHeader('Content-Type', 'text/event-stream');
+    res.setHeader('Cache-Control', 'no-cache, no-transform');
+    res.setHeader('Connection', 'keep-alive');
+    res.flushHeaders?.();
+
+    const tickers = getLastTickers();
+    if (tickers.BTCUSD) {
+      res.write(`event: ticker\ndata: ${JSON.stringify(tickers.BTCUSD)}\n\n`);
+    }
+    if (tickers.XAUUSD) {
+      res.write(`event: ticker\ndata: ${JSON.stringify(tickers.XAUUSD)}\n\n`);
+    }
+
+    addSSEClient(res);
+
+    const heartbeat = setInterval(() => {
+      try {
+        res.write(': keepalive\n\n');
+      } catch {
+        clearInterval(heartbeat);
+      }
+    }, 20_000);
+
+    req.on('close', () => {
+      clearInterval(heartbeat);
+    });
+  });
+
+  // Full live market + multi-module snapshot
+  app.get('/api/market', async (req, res) => {
+    try {
+      const symbolParsed = SymbolSchema.safeParse(req.query.symbol ?? 'XAUUSD');
+      const tfParsed = TimeframeSchema.safeParse(req.query.timeframe ?? 'H1');
+      if (!symbolParsed.success || !tfParsed.success) {
+        res.status(400).json({ error: 'Invalid symbol or timeframe parameter.' });
+        return;
+      }
+      const snapshot = await buildMarketSnapshot(symbolParsed.data, tfParsed.data);
+      res.json(snapshot);
+    } catch (err) {
+      log('error', 'api_market_failed', { error: err instanceof Error ? err.message : String(err) });
+      res.status(502).json({
+        error: err instanceof Error ? err.message : 'Upstream market data unavailable.',
+      });
+    }
+  });
+
+  // Real news sentiment scanner
+  app.get('/api/news', async (req, res) => {
+    try {
+      const rawSym = req.query.symbol;
+      const sym = rawSym ? SymbolSchema.safeParse(rawSym) : null;
+      if (sym && !sym.success) {
+        res.status(400).json({ error: 'Invalid symbol parameter.' });
+        return;
+      }
+      const report = await fetchNewsReport(sym?.data);
+      res.json(report);
+    } catch (err) {
+      log('error', 'api_news_failed', { error: err instanceof Error ? err.message : String(err) });
+      res.status(502).json({ error: 'News feed scan temporarily unavailable.' });
+    }
+  });
+
+  // Run full AI Signal Engine (+ optional LLM analysis & persistence)
+  app.post('/api/signals/generate', async (req, res) => {
+    try {
+      const parsed = GenerateSignalRequestSchema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({ error: 'Invalid signal request payload.', details: parsed.error.flatten() });
+        return;
+      }
+      const result = await evaluateAndOptionallySaveSignal(parsed.data);
+      res.json(result);
+    } catch (err) {
+      log('error', 'api_generate_signal_failed', {
+        error: err instanceof Error ? err.message : String(err),
+      });
+      res.status(500).json({
+        error: err instanceof Error ? err.message : 'Failed to generate trading signal.',
+      });
+    }
+  });
+
+  // Dedicated server-side LLM auto analysis endpoint
+  app.post('/api/analyze', async (req, res) => {
+    try {
+      const symbolParsed = SymbolSchema.safeParse(req.body?.symbol ?? 'XAUUSD');
+      const tfParsed = TimeframeSchema.safeParse(req.body?.timeframe ?? 'H1');
+      if (!symbolParsed.success || !tfParsed.success) {
+        res.status(400).json({ error: 'Invalid symbol or timeframe.' });
+        return;
+      }
+      const snapshot = await buildMarketSnapshot(symbolParsed.data, tfParsed.data);
+      const analysis = await runLLMAutoAnalysis({
+        symbol: symbolParsed.data,
+        timeframe: tfParsed.data,
+        spotPrice: snapshot.ticker.price,
+        technical: snapshot.technical,
+        heatmap: snapshot.heatmap,
+        footprint: snapshot.footprint,
+        news: snapshot.news,
+      });
+      res.json(analysis);
+    } catch (err) {
+      log('error', 'api_analyze_failed', { error: err instanceof Error ? err.message : String(err) });
+      res.status(502).json({
+        error: err instanceof Error ? err.message : 'AI analysis request failed.',
+      });
+    }
+  });
+
+  // Signal history & filters
+  app.get('/api/signals', (req, res) => {
+    const symbolFilter = typeof req.query.symbol === 'string' ? req.query.symbol : undefined;
+    const tfFilter = typeof req.query.timeframe === 'string' ? req.query.timeframe : undefined;
+    const outcomeFilter = typeof req.query.outcome === 'string' ? req.query.outcome : undefined;
+
+    let signals = getSignals();
+    if (symbolFilter && symbolFilter !== 'ALL') {
+      signals = signals.filter((s) => s.symbol === symbolFilter);
+    }
+    if (tfFilter && tfFilter !== 'ALL') {
+      signals = signals.filter((s) => s.timeframe === tfFilter);
+    }
+    if (outcomeFilter && outcomeFilter !== 'ALL') {
+      signals = signals.filter((s) => s.outcome === outcomeFilter);
+    }
+    res.json({ signals });
+  });
+
+  // Update signal outcome manually (e.g., mark cancelled or manually close)
+  app.patch('/api/signals/:id', (req, res) => {
+    const existing = getSignalById(req.params.id);
+    if (!existing) {
+      res.status(404).json({ error: 'Signal not found.' });
+      return;
+    }
+    const parsed = UpdateSignalOutcomeSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Invalid outcome update payload.' });
+      return;
+    }
+    const updated = updateSignal(req.params.id, {
+      outcome: parsed.data.outcome,
+      exitPrice: parsed.data.exitPrice ?? existing.exitPrice,
+      closedAt: parsed.data.outcome === 'OPEN' ? undefined : Date.now(),
+    });
+    res.json({ signal: updated });
+  });
+
+  app.delete('/api/signals/:id', (req, res) => {
+    const removed = deleteSignal(req.params.id);
+    if (!removed) {
+      res.status(404).json({ error: 'Signal not found.' });
+      return;
+    }
+    res.json({ deleted: true });
+  });
+
+  // Real performance metrics calculated strictly from stored outcomes
+  app.get('/api/performance', (_req, res) => {
+    const signals = getSignals();
+    const stats = computePerformanceStats(signals);
+    res.json({ stats, recentCount: signals.length });
+  });
+
+  // Configurable signal engine weights
+  app.get('/api/weights', (_req, res) => {
+    res.json({ weights: getWeights() });
+  });
+
+  app.put('/api/weights', (req, res) => {
+    const parsed = WeightsSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Invalid module weights.' });
+      return;
+    }
+    res.json({ weights: setWeights(parsed.data) });
+  });
+
+  // Risk & R:R calculator endpoint
+  app.post('/api/risk/calculate', (req, res) => {
+    const parsed = RiskCalcInputSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Invalid risk calculator inputs.' });
+      return;
+    }
+    res.json(calculateRiskReward(parsed.data));
+  });
+
+  // Mount Vite middlewares in development or static dist in production
+  if (!isProd) {
+    const vite = await createViteServer({
+      server: { middlewareMode: true },
+      appType: 'spa',
+    });
+    app.use(vite.middlewares);
+  } else {
+    const distDir = path.resolve(__dirname, 'dist');
+    app.use(express.static(distDir));
+    app.use((_req, res) => {
+      res.sendFile(path.resolve(distDir, 'index.html'));
+    });
+  }
+
+  app.listen(PORT, '0.0.0.0', () => {
+    log('info', 'server_listening', { port: PORT, mode: isProd ? 'production' : 'development' });
+    startBackgroundWorker();
+  });
+}
+
+bootstrap().catch((err) => {
+  log('error', 'server_boot_failed', { error: err instanceof Error ? err.message : String(err) });
+  process.exit(1);
+});

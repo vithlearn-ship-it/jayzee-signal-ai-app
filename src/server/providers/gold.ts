@@ -1,0 +1,354 @@
+import type {
+  Candle,
+  OrderBookSnapshot,
+  TickerSnapshot,
+  Timeframe,
+  TradeTick,
+} from '../../lib/types.ts';
+import { fetchWithRetry, TTLCache } from '../cache.ts';
+import { log } from '../logger.ts';
+import { BinanceSpotProvider } from './binance.ts';
+import type { MarketDataProvider } from './types.ts';
+
+const TWELVE_DATA_TF: Record<Timeframe, string> = {
+  M5: '5min',
+  M15: '15min',
+  H1: '1h',
+  H4: '4h',
+  D1: '1day',
+};
+
+const OANDA_TF: Record<Timeframe, string> = {
+  M5: 'M5',
+  M15: 'M15',
+  H1: 'H1',
+  H4: 'H4',
+  D1: 'D',
+};
+
+const POLYGON_TF: Record<Timeframe, { mult: number; span: string }> = {
+  M5: { mult: 5, span: 'minute' },
+  M15: { mult: 15, span: 'minute' },
+  H1: { mult: 1, span: 'hour' },
+  H4: { mult: 4, span: 'hour' },
+  D1: { mult: 1, span: 'day' },
+};
+
+// Real 1:1 physical gold spot token fallback (PAXG tracks 1 troy oz LBMA gold bar)
+const paxgProxy = new BinanceSpotProvider({
+  symbol: 'XAUUSD',
+  binancePair: 'PAXGUSDT',
+  coinbasePair: 'PAXG-USD',
+  name: 'Binance PAXG/USDT (Spot Gold Proxy)',
+  isProxy: true,
+  proxyNote:
+    'Live 1:1 LBMA gold-backed spot proxy (PAXG). Set TWELVE_DATA_API_KEY, POLYGON_API_KEY, or OANDA_API_KEY for direct FX broker XAUUSD feed.',
+});
+
+class TwelveDataGoldProvider implements MarketDataProvider {
+  readonly name = 'Twelve Data (XAU/USD)';
+  readonly symbol = 'XAUUSD' as const;
+  readonly isProxy = false;
+  private readonly cache = new TTLCache();
+
+  constructor(private readonly apiKey: string) {}
+
+  async getTicker(): Promise<TickerSnapshot> {
+    const cached = this.cache.get<TickerSnapshot>('ticker');
+    if (cached?.fresh) return cached.value;
+
+    const url = `https://api.twelvedata.com/quote?symbol=XAU/USD&apikey=${encodeURIComponent(this.apiKey)}`;
+    const res = await fetchWithRetry(url, {}, { timeoutMs: 6000, retries: 1 });
+    if (!res.ok) throw new Error(`Twelve Data quote HTTP ${res.status}`);
+    const data = (await res.json()) as {
+      close?: string;
+      percent_change?: string;
+      high?: string;
+      low?: string;
+      volume?: string;
+      status?: string;
+    };
+    if (data.status === 'error' || !data.close) {
+      throw new Error('Twelve Data returned error or empty quote');
+    }
+
+    const snap: TickerSnapshot = {
+      symbol: 'XAUUSD',
+      price: Number(data.close),
+      change24hPct: Number(data.percent_change ?? 0),
+      high24h: Number(data.high ?? data.close),
+      low24h: Number(data.low ?? data.close),
+      volume24h: Number(data.volume ?? 0),
+      source: this.name,
+      isProxy: false,
+      delayed: false,
+      status: 'LIVE',
+      lastUpdated: Date.now(),
+    };
+    this.cache.set('ticker', snap, 15000);
+    return snap;
+  }
+
+  async getCandles(timeframe: Timeframe, limit = 160): Promise<Candle[]> {
+    const key = `candles:${timeframe}`;
+    const cached = this.cache.get<Candle[]>(key);
+    if (cached?.fresh) return cached.value;
+
+    const url = `https://api.twelvedata.com/time_series?symbol=XAU/USD&interval=${TWELVE_DATA_TF[timeframe]}&outputsize=${Math.min(limit, 250)}&apikey=${encodeURIComponent(this.apiKey)}`;
+    const res = await fetchWithRetry(url, {}, { timeoutMs: 7000, retries: 1 });
+    if (!res.ok) throw new Error(`Twelve Data series HTTP ${res.status}`);
+    const data = (await res.json()) as {
+      values?: Array<{
+        datetime: string;
+        open: string;
+        high: string;
+        low: string;
+        close: string;
+        volume?: string;
+      }>;
+    };
+    if (!Array.isArray(data.values) || data.values.length === 0) {
+      throw new Error('Twelve Data empty candle series');
+    }
+    const candles: Candle[] = data.values
+      .map((v) => ({
+        time: Date.parse(v.datetime.replace(' ', 'T') + 'Z'),
+        open: Number(v.open),
+        high: Number(v.high),
+        low: Number(v.low),
+        close: Number(v.close),
+        volume: Number(v.volume ?? 1),
+      }))
+      .sort((a, b) => a.time - b.time);
+
+    this.cache.set(key, candles, 60000);
+    return candles;
+  }
+
+  async getOrderBook(): Promise<OrderBookSnapshot | null> {
+    // Decentralized FX spot gold has no central order book; fallback to PAXG proxy book
+    return paxgProxy.getOrderBook(40);
+  }
+
+  async getRecentTrades(): Promise<TradeTick[]> {
+    return paxgProxy.getRecentTrades(160);
+  }
+}
+
+class OandaGoldProvider implements MarketDataProvider {
+  readonly name = 'OANDA (XAU_USD)';
+  readonly symbol = 'XAUUSD' as const;
+  readonly isProxy = false;
+  private readonly baseUrl: string;
+  private readonly cache = new TTLCache();
+
+  constructor(private readonly apiKey: string, private readonly accountId: string) {
+    this.baseUrl =
+      process.env.OANDA_ENV === 'live'
+        ? 'https://api-fxtrade.oanda.com'
+        : 'https://api-fxpractice.oanda.com';
+  }
+
+  private get headers() {
+    return { Authorization: `Bearer ${this.apiKey}` };
+  }
+
+  async getTicker(): Promise<TickerSnapshot> {
+    const cached = this.cache.get<TickerSnapshot>('ticker');
+    if (cached?.fresh) return cached.value;
+
+    const url = `${this.baseUrl}/v3/accounts/${encodeURIComponent(this.accountId)}/pricing?instruments=XAU_USD`;
+    const res = await fetchWithRetry(url, { headers: this.headers }, { timeoutMs: 6000, retries: 1 });
+    if (!res.ok) throw new Error(`OANDA pricing HTTP ${res.status}`);
+    const data = (await res.json()) as {
+      prices?: Array<{ bids: Array<{ price: string }>; asks: Array<{ price: string }> }>;
+    };
+    const p = data.prices?.[0];
+    if (!p) throw new Error('OANDA empty price');
+    const bid = Number(p.bids[0]?.price ?? 0);
+    const ask = Number(p.asks[0]?.price ?? 0);
+    const mid = (bid + ask) / 2;
+
+    const snap: TickerSnapshot = {
+      symbol: 'XAUUSD',
+      price: mid,
+      change24hPct: 0,
+      high24h: mid,
+      low24h: mid,
+      volume24h: 0,
+      source: this.name,
+      isProxy: false,
+      delayed: false,
+      status: 'LIVE',
+      lastUpdated: Date.now(),
+    };
+    this.cache.set('ticker', snap, 4000);
+    return snap;
+  }
+
+  async getCandles(timeframe: Timeframe, limit = 160): Promise<Candle[]> {
+    const url = `${this.baseUrl}/v3/instruments/XAU_USD/candles?granularity=${OANDA_TF[timeframe]}&count=${Math.min(limit, 250)}&price=M`;
+    const res = await fetchWithRetry(url, { headers: this.headers }, { timeoutMs: 7000, retries: 1 });
+    if (!res.ok) throw new Error(`OANDA candles HTTP ${res.status}`);
+    const data = (await res.json()) as {
+      candles?: Array<{
+        time: string;
+        volume: number;
+        mid: { o: string; h: string; l: string; c: string };
+      }>;
+    };
+    return (data.candles ?? []).map((c) => ({
+      time: Date.parse(c.time),
+      open: Number(c.mid.o),
+      high: Number(c.mid.h),
+      low: Number(c.mid.l),
+      close: Number(c.mid.c),
+      volume: c.volume,
+    }));
+  }
+
+  async getOrderBook(): Promise<OrderBookSnapshot | null> {
+    return paxgProxy.getOrderBook(40);
+  }
+
+  async getRecentTrades(): Promise<TradeTick[]> {
+    return paxgProxy.getRecentTrades(160);
+  }
+}
+
+class PolygonGoldProvider implements MarketDataProvider {
+  readonly name = 'Polygon.io (C:XAUUSD)';
+  readonly symbol = 'XAUUSD' as const;
+  readonly isProxy = false;
+  private readonly cache = new TTLCache();
+
+  constructor(private readonly apiKey: string) {}
+
+  async getTicker(): Promise<TickerSnapshot> {
+    const cached = this.cache.get<TickerSnapshot>('ticker');
+    if (cached?.fresh) return cached.value;
+
+    const url = `https://api.polygon.io/v2/aggs/ticker/C:XAUUSD/prev?adjusted=true&apiKey=${encodeURIComponent(this.apiKey)}`;
+    const res = await fetchWithRetry(url, {}, { timeoutMs: 6000, retries: 1 });
+    if (!res.ok) throw new Error(`Polygon HTTP ${res.status}`);
+    const data = (await res.json()) as {
+      results?: Array<{ o: number; h: number; l: number; c: number; v: number }>;
+    };
+    const r = data.results?.[0];
+    if (!r) throw new Error('Polygon empty results');
+    const changePct = r.o > 0 ? ((r.c - r.o) / r.o) * 100 : 0;
+
+    const snap: TickerSnapshot = {
+      symbol: 'XAUUSD',
+      price: r.c,
+      change24hPct: Number(changePct.toFixed(2)),
+      high24h: r.h,
+      low24h: r.l,
+      volume24h: r.v,
+      source: this.name,
+      isProxy: false,
+      delayed: false,
+      status: 'LIVE',
+      lastUpdated: Date.now(),
+    };
+    this.cache.set('ticker', snap, 15000);
+    return snap;
+  }
+
+  async getCandles(timeframe: Timeframe, limit = 160): Promise<Candle[]> {
+    const cfg = POLYGON_TF[timeframe];
+    const to = new Date();
+    const from = new Date(to.getTime() - 1000 * 60 * 60 * 24 * (timeframe === 'D1' ? 240 : 14));
+    const fmt = (d: Date) => d.toISOString().slice(0, 10);
+    const url = `https://api.polygon.io/v2/aggs/ticker/C:XAUUSD/range/${cfg.mult}/${cfg.span}/${fmt(from)}/${fmt(to)}?adjusted=true&sort=asc&limit=${limit}&apiKey=${encodeURIComponent(this.apiKey)}`;
+    const res = await fetchWithRetry(url, {}, { timeoutMs: 7000, retries: 1 });
+    if (!res.ok) throw new Error(`Polygon range HTTP ${res.status}`);
+    const data = (await res.json()) as {
+      results?: Array<{ t: number; o: number; h: number; l: number; c: number; v: number }>;
+    };
+    return (data.results ?? []).map((r) => ({
+      time: r.t,
+      open: r.o,
+      high: r.h,
+      low: r.l,
+      close: r.c,
+      volume: r.v,
+    }));
+  }
+
+  async getOrderBook(): Promise<OrderBookSnapshot | null> {
+    return paxgProxy.getOrderBook(40);
+  }
+
+  async getRecentTrades(): Promise<TradeTick[]> {
+    return paxgProxy.getRecentTrades(160);
+  }
+}
+
+class ResilientGoldProvider implements MarketDataProvider {
+  readonly symbol = 'XAUUSD' as const;
+  private primary: MarketDataProvider;
+
+  constructor() {
+    if (process.env.OANDA_API_KEY && process.env.OANDA_ACCOUNT_ID) {
+      this.primary = new OandaGoldProvider(
+        process.env.OANDA_API_KEY,
+        process.env.OANDA_ACCOUNT_ID
+      );
+    } else if (process.env.TWELVE_DATA_API_KEY) {
+      this.primary = new TwelveDataGoldProvider(process.env.TWELVE_DATA_API_KEY);
+    } else if (process.env.POLYGON_API_KEY) {
+      this.primary = new PolygonGoldProvider(process.env.POLYGON_API_KEY);
+    } else {
+      this.primary = paxgProxy;
+    }
+  }
+
+  get name() {
+    return this.primary.name;
+  }
+
+  get isProxy() {
+    return this.primary.isProxy;
+  }
+
+  get proxyNote() {
+    return this.primary.proxyNote;
+  }
+
+  async getTicker(): Promise<TickerSnapshot> {
+    try {
+      return await this.primary.getTicker();
+    } catch (err) {
+      if (this.primary === paxgProxy) throw err;
+      log('warn', 'gold_primary_fallback', {
+        primary: this.primary.name,
+        error: err instanceof Error ? err.message : String(err),
+      });
+      return paxgProxy.getTicker();
+    }
+  }
+
+  async getCandles(timeframe: Timeframe, limit = 160): Promise<Candle[]> {
+    try {
+      return await this.primary.getCandles(timeframe, limit);
+    } catch (err) {
+      if (this.primary === paxgProxy) throw err;
+      log('warn', 'gold_candles_fallback', {
+        primary: this.primary.name,
+        error: err instanceof Error ? err.message : String(err),
+      });
+      return paxgProxy.getCandles(timeframe, limit);
+    }
+  }
+
+  async getOrderBook(limit = 50): Promise<OrderBookSnapshot | null> {
+    return this.primary.getOrderBook(limit);
+  }
+
+  async getRecentTrades(limit = 200): Promise<TradeTick[]> {
+    return this.primary.getRecentTrades(limit);
+  }
+}
+
+export const goldProvider = new ResilientGoldProvider();

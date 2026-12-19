@@ -1,0 +1,358 @@
+export type SymbolPair = 'XAUUSD' | 'BTCUSD';
+export type Timeframe = 'M5' | 'M15' | 'H1' | 'H4' | 'D1';
+export type SignalDirection = 'BUY' | 'SELL' | 'NO_TRADE';
+export type EntryType = 'MARKET' | 'LIMIT';
+export type SignalOutcome =
+  | 'OPEN'
+  | 'TP1_HIT'
+  | 'TP2_HIT'
+  | 'TP3_HIT'
+  | 'SL_HIT'
+  | 'EXPIRED'
+  | 'CANCELLED';
+
+export interface Candle {
+  time: number; // unix ms
+  open: number;
+  high: number;
+  low: number;
+  close: number;
+  volume: number;
+}
+
+export interface OrderBookLevel {
+  price: number;
+  quantity: number;
+  side: 'bid' | 'ask';
+  notional: number;
+}
+
+export interface OrderBookSnapshot {
+  symbol: SymbolPair;
+  source: string;
+  isProxy: boolean;
+  proxyNote?: string;
+  timestamp: number;
+  bestBid: number;
+  bestAsk: number;
+  spread: number;
+  bids: OrderBookLevel[];
+  asks: OrderBookLevel[];
+}
+
+export interface TradeTick {
+  id: string;
+  price: number;
+  quantity: number;
+  time: number;
+  isBuyerMaker: boolean; // true = seller initiated (hit bid), false = buyer initiated (lifted ask)
+}
+
+export interface TickerSnapshot {
+  symbol: SymbolPair;
+  price: number;
+  change24hPct: number;
+  high24h: number;
+  low24h: number;
+  volume24h: number;
+  source: string;
+  isProxy: boolean;
+  proxyNote?: string;
+  delayed: boolean;
+  status: 'LIVE' | 'DELAYED' | 'DEGRADED';
+  lastUpdated: number;
+}
+
+export interface StructureEvent {
+  type: 'HH' | 'HL' | 'LH' | 'LL' | 'BOS' | 'CHoCH';
+  direction: 'BULLISH' | 'BEARISH';
+  price: number;
+  time: number;
+  label: string;
+}
+
+export interface TechnicalReport {
+  rsi14: number;
+  macd: {
+    macd: number;
+    signal: number;
+    histogram: number;
+  };
+  ema: {
+    ema20: number;
+    ema50: number;
+    ema100: number;
+    ema200: number;
+  };
+  emaAlignment: 'BULLISH' | 'BEARISH' | 'MIXED';
+  atr14: number;
+  atrPct: number;
+  trend: 'UPTREND' | 'DOWNTREND' | 'RANGING';
+  structureEvents: StructureEvent[];
+  supports: number[];
+  resistances: number[];
+  score: number; // -100 to +100
+  confidence: number; // 0 to 100
+  summary: string[];
+}
+
+export interface HeatmapRow {
+  priceLow: number;
+  priceHigh: number;
+  midPrice: number;
+  bidLiquidity: number;
+  askLiquidity: number;
+  totalLiquidity: number;
+  intensity: number; // 0 to 1
+  zoneType: 'BID_WALL' | 'ASK_WALL' | 'HIGH_ACTIVITY' | 'NEUTRAL';
+}
+
+export interface HeatmapReport {
+  symbol: SymbolPair;
+  source: string;
+  isProxy: boolean;
+  proxyLabel?: string;
+  rows: HeatmapRow[];
+  imbalancePct: number; // -100 to +100
+  strongestBidWall: number | null;
+  strongestAskWall: number | null;
+  volatilityBySession: Array<{
+    session: 'Asia' | 'London' | 'New York';
+    avgRangePct: number;
+    barCount: number;
+  }>;
+  score: number; // -100 to +100
+  confidence: number; // 0 to 100
+  summary: string;
+}
+
+export interface FootprintLevel {
+  price: number;
+  bidVolume: number;
+  askVolume: number;
+  delta: number;
+  totalVolume: number;
+  imbalance: 'BUY_IMBALANCE' | 'SELL_IMBALANCE' | 'NONE';
+}
+
+export interface FootprintReport {
+  symbol: SymbolPair;
+  source: string;
+  isProxy: boolean;
+  proxyLabel?: string;
+  levels: FootprintLevel[];
+  totalBidVolume: number;
+  totalAskVolume: number;
+  sessionDelta: number;
+  cumulativeDeltaSeries: Array<{
+    time: number;
+    label: string;
+    delta: number;
+    cvd: number;
+  }>;
+  buyImbalanceCount: number;
+  sellImbalanceCount: number;
+  score: number; // -100 to +100
+  confidence: number; // 0 to 100
+  summary: string;
+}
+
+export interface NewsItem {
+  id: string;
+  title: string;
+  source: string;
+  url: string;
+  publishedAt: number;
+  symbols: SymbolPair[];
+  sentiment: 'BULLISH' | 'BEARISH' | 'NEUTRAL';
+  sentimentScore: number; // -100 to +100
+  impact: 'HIGH' | 'MEDIUM' | 'LOW';
+  keywords: string[];
+}
+
+export interface NewsReport {
+  items: NewsItem[];
+  score: number; // -100 to +100
+  confidence: number; // 0 to 100
+  highImpactActive: boolean;
+  noTradeWindow: boolean;
+  noTradeReason?: string;
+  sourceStatus: 'LIVE' | 'PARTIAL' | 'UNAVAILABLE';
+  lastUpdated: number;
+  summary: string;
+}
+
+export interface LLMAnalysis {
+  provider: 'anthropic' | 'gemini' | 'none';
+  model: string;
+  bias: 'BULLISH' | 'BEARISH' | 'NEUTRAL';
+  score: number; // -100 to +100
+  confidence: number; // 0 to 100
+  keyLevels: {
+    support: number[];
+    resistance: number[];
+    pivot: number;
+  };
+  scenario: string;
+  invalidation: string;
+  reasoning: string[];
+  riskWarnings: string[];
+  priceGrounded: boolean;
+  generatedAt: number;
+}
+
+export interface ModuleWeightConfig {
+  technical: number;
+  heatmap: number;
+  footprint: number;
+  news: number;
+  llm: number;
+}
+
+export interface ModuleScoreBreakdown {
+  key: 'technical' | 'heatmap' | 'footprint' | 'news' | 'llm';
+  label: string;
+  score: number; // -100 to +100
+  confidence: number; // 0 to 100
+  weight: number;
+  weightedContribution: number;
+  summary: string;
+  isProxy?: boolean;
+}
+
+export interface TradePlan {
+  entryType: EntryType;
+  entryPrice: number;
+  entryZoneLow: number;
+  entryZoneHigh: number;
+  stopLoss: number;
+  invalidationPrice: number;
+  tp1: number;
+  tp2: number;
+  tp3: number;
+  rrTp1: number;
+  rrTp2: number;
+  rrTp3: number;
+  atrRiskMultiple: number;
+  passesMinRR: boolean;
+  minRRRequired: number;
+}
+
+export interface StoredSignal {
+  id: string;
+  createdAt: number;
+  expiresAt: number;
+  closedAt?: number;
+  symbol: SymbolPair;
+  timeframe: Timeframe;
+  direction: SignalDirection;
+  confidence: number;
+  combinedScore: number;
+  dataSource: string;
+  isProxy: boolean;
+  spotPrice: number;
+  tradePlan: TradePlan;
+  modules: ModuleScoreBreakdown[];
+  reasons: string[];
+  warnings: string[];
+  outcome: SignalOutcome;
+  exitPrice?: number;
+  realizedRR?: number;
+  llmBias?: 'BULLISH' | 'BEARISH' | 'NEUTRAL';
+  llmScenario?: string;
+}
+
+export interface MarketSnapshotResponse {
+  symbol: SymbolPair;
+  timeframe: Timeframe;
+  ticker: TickerSnapshot;
+  candles: Candle[];
+  technical: TechnicalReport;
+  heatmap: HeatmapReport;
+  footprint: FootprintReport;
+  news: NewsReport;
+  activeSignal: StoredSignal | null;
+  latestSignal: StoredSignal;
+  weights: ModuleWeightConfig;
+  llmConfigured: {
+    anthropic: boolean;
+    gemini: boolean;
+    activeProvider: 'anthropic' | 'gemini' | 'none';
+  };
+}
+
+export interface RiskCalcInput {
+  symbol: SymbolPair;
+  balance: number;
+  riskPct: number;
+  entry: number;
+  stopLoss: number;
+  takeProfit: number;
+  dailyLossPct?: number;
+  maxRiskPct?: number;
+  minRR?: number;
+  volatilityHigh?: boolean;
+  newsRiskHigh?: boolean;
+}
+
+export interface RiskCalcOutput {
+  direction: 'LONG' | 'SHORT';
+  riskAmount: number;
+  rewardAmount: number;
+  riskDistance: number;
+  rewardDistance: number;
+  rrRatio: number;
+  positionSizeUnits: number; // oz for XAUUSD, BTC for BTCUSD
+  lotSize: number; // standard 100 oz lots for XAUUSD, BTC units for BTCUSD
+  unitLabel: string;
+  notionalValue: number;
+  warnings: string[];
+  allowed: boolean;
+}
+
+export interface PerformanceStats {
+  totalSignals: number;
+  actionableSignals: number;
+  closedSignals: number;
+  openSignals: number;
+  wins: number;
+  losses: number;
+  expiredOrCancelled: number;
+  winRatePct: number;
+  avgRR: number;
+  profitFactor: number;
+  maxDrawdownR: number;
+  netR: number;
+  equityCurve: Array<{
+    index: number;
+    time: number;
+    label: string;
+    symbol: SymbolPair;
+    signalR: number;
+    cumulativeR: number;
+  }>;
+  bySymbol: Array<{
+    symbol: SymbolPair;
+    total: number;
+    wins: number;
+    losses: number;
+    winRatePct: number;
+    netR: number;
+  }>;
+  byTimeframe: Array<{
+    timeframe: Timeframe;
+    total: number;
+    wins: number;
+    losses: number;
+    winRatePct: number;
+    netR: number;
+  }>;
+  byMonth: Array<{
+    month: string;
+    total: number;
+    wins: number;
+    losses: number;
+    winRatePct: number;
+    netR: number;
+  }>;
+}
