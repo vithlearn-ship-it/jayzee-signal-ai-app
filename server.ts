@@ -19,6 +19,10 @@ import {
   runSpecializedAIModule,
 } from './src/server/ai-modules.ts';
 import { getLLMConfigStatus, runLLMAutoAnalysis } from './src/server/llm.ts';
+import {
+  buildQuantMarketAnalysis,
+  buildQuantModuleReport,
+} from './src/server/quant-modules.ts';
 import { log } from './src/server/logger.ts';
 import { fetchNewsReport } from './src/server/news.ts';
 import {
@@ -209,6 +213,51 @@ async function bootstrap() {
       log('error', 'api_ai_module_failed', { error: err instanceof Error ? err.message : String(err) });
       res.status(502).json({
         error: err instanceof Error ? err.message : 'AI module request failed.',
+      });
+    }
+  });
+
+  // Free built-in deterministic Quantitative Engine (no credit card / API key needed)
+  app.post('/api/quant/analyze', async (req, res) => {
+    try {
+      const symbolParsed = SymbolSchema.safeParse(req.body?.symbol ?? 'XAUUSD');
+      const tfParsed = TimeframeSchema.safeParse(req.body?.timeframe ?? 'H1');
+      if (!symbolParsed.success || !tfParsed.success) {
+        res.status(400).json({ error: 'Invalid symbol or timeframe.' });
+        return;
+      }
+      const snapshot = await buildMarketSnapshot(symbolParsed.data, tfParsed.data);
+      res.json(buildQuantMarketAnalysis(snapshot));
+    } catch (err) {
+      log('error', 'api_quant_analyze_failed', { error: err instanceof Error ? err.message : String(err) });
+      res.status(502).json({
+        error: err instanceof Error ? err.message : 'Quant analysis request failed.',
+      });
+    }
+  });
+
+  app.post('/api/quant/module', async (req, res) => {
+    try {
+      const parsed = AIModuleRequestSchema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({ error: 'Invalid module request payload.', details: parsed.error.flatten() });
+        return;
+      }
+      const { module, symbol, timeframe, journalNote } = parsed.data;
+      const snapshot = await buildMarketSnapshot(symbol, timeframe);
+      res.json(
+        buildQuantModuleReport({
+          module,
+          snapshot,
+          signals: getSignals(),
+          journalEntries: getJournalEntries(),
+          journalNote,
+        })
+      );
+    } catch (err) {
+      log('error', 'api_quant_module_failed', { error: err instanceof Error ? err.message : String(err) });
+      res.status(502).json({
+        error: err instanceof Error ? err.message : 'Quant module request failed.',
       });
     }
   });

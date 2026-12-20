@@ -125,19 +125,21 @@ export function DashboardPage({
   const handleRunAnalysis = async () => {
     setLlmLoading(true);
     setLlmError(null);
+    const useQuant = !snapshot || snapshot.llmConfigured.activeProvider === 'none';
+    const endpoint = useQuant ? '/api/quant/analyze' : '/api/analyze';
     try {
-      const res = await fetch('/api/analyze', {
+      const res = await fetch(endpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ symbol, timeframe }),
       });
       const data = (await res.json()) as LLMAnalysis & { error?: string };
       if (!res.ok) {
-        throw new Error(data.error || 'AI analysis request failed.');
+        throw new Error(data.error || 'Analysis request failed.');
       }
       setLlmAnalysis(data);
     } catch (err) {
-      setLlmError(err instanceof Error ? err.message : 'AI analysis failed.');
+      setLlmError(err instanceof Error ? err.message : 'Analysis failed.');
     } finally {
       setLlmLoading(false);
     }

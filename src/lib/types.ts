@@ -183,7 +183,7 @@ export interface NewsReport {
 }
 
 export interface LLMAnalysis {
-  provider: 'anthropic' | 'gemini' | 'none';
+  provider: 'anthropic' | 'gemini' | 'quant_engine' | 'none';
   model: string;
   bias: 'BULLISH' | 'BEARISH' | 'NEUTRAL';
   score: number; // -100 to +100
@@ -367,7 +367,7 @@ export type AIModuleKind =
 export interface AIModuleResult {
   module: AIModuleKind;
   title: string;
-  provider: 'anthropic' | 'gemini';
+  provider: 'anthropic' | 'gemini' | 'quant_engine';
   model: string;
   symbol: SymbolPair;
   timeframe: Timeframe;

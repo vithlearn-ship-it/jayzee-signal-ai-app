@@ -6,7 +6,6 @@ import {
   Newspaper,
   Plus,
   Trash2,
-  AlertTriangle,
   Sparkles,
 } from 'lucide-react';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
@@ -130,8 +129,10 @@ export function AISuitePage({
   const handleRunModule = async (mod: AIModuleKind) => {
     setLoadingModule(mod);
     setError(null);
+    const useQuant = !llmStatus || llmStatus.activeProvider === 'none';
+    const endpoint = useQuant ? '/api/quant/module' : '/api/ai/module';
     try {
-      const res = await fetch('/api/ai/module', {
+      const res = await fetch(endpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -143,11 +144,11 @@ export function AISuitePage({
       });
       const body = (await res.json()) as AIModuleResult & { error?: string };
       if (!res.ok) {
-        throw new Error(body.error || 'Failed to run AI module.');
+        throw new Error(body.error || 'Failed to run analysis module.');
       }
       setResults((prev) => ({ ...prev, [mod]: body }));
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to execute AI module.');
+      setError(err instanceof Error ? err.message : 'Unable to execute analysis module.');
     } finally {
       setLoadingModule(null);
     }
@@ -253,19 +254,20 @@ export function AISuitePage({
         </div>
       </div>
 
-      {/* Clear Server Env Var Notice when LLM key missing */}
+      {/* Free Built-in Quantitative Engine Notice (No Card / API Key Required) */}
       {isUnconfigured && (
-        <div className="flex items-start gap-3 rounded-xl border border-amber-400/25 bg-amber-500/[0.06] px-4 py-3 text-xs text-amber-200">
-          <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5 text-amber-400" />
+        <div className="flex items-start gap-3 rounded-xl border border-emerald-500/25 bg-emerald-500/[0.06] px-4 py-3 text-xs text-emerald-100">
+          <Sparkles className="h-4 w-4 shrink-0 mt-0.5 text-emerald-400" />
           <div className="space-y-0.5">
-            <p className="font-semibold text-amber-300">
-              AI provider not yet configured on this server
+            <p className="font-semibold text-emerald-300">
+              Free Built-in Quantitative Engine Active (No Credit Card Needed)
             </p>
-            <p className="text-amber-100/80">
-              Set <code className="font-mono text-amber-300">GEMINI_API_KEY</code> or{' '}
-              <code className="font-mono text-amber-300">ANTHROPIC_API_KEY</code> in your server
-              environment variables to run live AI modules. You can still log and manage your Trade
-              Journal notes below anytime.
+            <p className="text-emerald-100/80">
+              All 5 modules run live right now using deterministic calculations from real market
+              data, order-book walls, footprint delta, RSS news, and your stored outcomes. Optional
+              LLM keys (<code className="font-mono text-emerald-300">GEMINI_API_KEY</code> /{' '}
+              <code className="font-mono text-emerald-300">ANTHROPIC_API_KEY</code>) can be added
+              anytime later.
             </p>
           </div>
         </div>
@@ -333,7 +335,11 @@ export function AISuitePage({
               className="inline-flex items-center gap-2 rounded-lg bg-amber-400 px-4 py-2 text-xs font-semibold text-neutral-950 transition-colors hover:bg-amber-300 disabled:opacity-60 cursor-pointer whitespace-nowrap"
             >
               <Sparkles className="h-3.5 w-3.5" />
-              {loadingModule === activeModule ? 'Analyzing...' : `Run ${activeMeta.label}`}
+              {loadingModule === activeModule
+                ? 'Analyzing...'
+                : isUnconfigured
+                ? `Run ${activeMeta.label} (Free)`
+                : `Run ${activeMeta.label}`}
             </button>
           </div>
 
@@ -367,8 +373,10 @@ export function AISuitePage({
                       Confidence: {currentResult.confidence}%
                     </span>
                   </div>
-                  <span className="font-mono text-[11px] text-slate-500">
-                    {currentResult.provider.toUpperCase()} · {currentResult.model}
+                  <span className="font-mono text-[11px] text-slate-400">
+                    {currentResult.provider === 'quant_engine'
+                      ? 'QUANT ENGINE · Free Rule-Based'
+                      : `${currentResult.provider.toUpperCase()} · ${currentResult.model}`}
                   </span>
                 </div>
 

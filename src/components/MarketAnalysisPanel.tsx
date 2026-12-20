@@ -34,14 +34,14 @@ export function MarketAnalysisPanel({
             Structured synthesis validated against live spot levels
             {activeProvider !== 'none'
               ? ` · Provider: ${activeProvider === 'anthropic' ? 'Anthropic Claude' : 'Gemini'}`
-              : ''}
+              : ' · Free Built-in Quant Engine'}
           </p>
         </div>
 
         <button
           type="button"
           onClick={onRunAnalysis}
-          disabled={loading || activeProvider === 'none'}
+          disabled={loading}
           className="inline-flex items-center gap-1.5 rounded-lg border border-white/12 bg-white/[0.04] px-3.5 py-2 text-xs font-medium text-white transition-colors hover:bg-white/[0.09] disabled:opacity-50 cursor-pointer whitespace-nowrap"
         >
           {loading ? (
@@ -49,7 +49,11 @@ export function MarketAnalysisPanel({
           ) : (
             <Sparkles className="h-3.5 w-3.5 text-amber-400" />
           )}
-          {loading ? 'Analyzing...' : 'Run AI Analysis'}
+          {loading
+            ? 'Analyzing...'
+            : activeProvider !== 'none'
+            ? 'Run AI Analysis'
+            : 'Run Quant Analysis (Free)'}
         </button>
       </div>
 
@@ -65,10 +69,10 @@ export function MarketAnalysisPanel({
           <p className="text-sm text-slate-300">
             {activeProvider !== 'none'
               ? 'Send live technical, liquidity, order-flow, and news telemetry to generate a structured JSON thesis.'
-              : 'Configure GEMINI_API_KEY or ANTHROPIC_API_KEY in server environment variables to enable AI Market Analysis.'}
+              : 'Click Run Quant Analysis (Free) to synthesize live technical, liquidity, order-flow, and news telemetry without needing a credit card or API key.'}
           </p>
           <p className="mt-1 text-xs text-slate-500">
-            Output is schema-validated and price-grounded so key levels cannot drift outside live market range.
+            All levels are computed and grounded directly from live market spot data.
           </p>
         </div>
       )}
@@ -110,7 +114,11 @@ export function MarketAnalysisPanel({
             </span>
             <span className="text-slate-600">·</span>
             <span className="text-slate-400">
-              {analysis.priceGrounded ? 'Levels grounded to spot' : 'Levels snapped to structure'}
+              {analysis.provider === 'quant_engine'
+                ? 'Built-in Quant Engine (Free)'
+                : analysis.priceGrounded
+                ? 'Levels grounded to spot'
+                : 'Levels snapped to structure'}
             </span>
           </div>
 
