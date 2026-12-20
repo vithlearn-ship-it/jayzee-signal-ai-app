@@ -66,6 +66,10 @@ export function DashboardPage({
   const [riskPreset, setRiskPreset] = useState<RiskPreset | null>(null);
   const [showWeights, setShowWeights] = useState(false);
   const [weightsDraft, setWeightsDraft] = useState<ModuleWeightConfig | null>(null);
+  const [autoSignal, setAutoSignal] = useState(true);
+  const lastAutoSignalRef = useRef<string | null>(null);
+  const recentSignalsRef = useRef<StoredSignal[]>([]);
+  recentSignalsRef.current = recentSignals;
 
   const [priceFlash, setPriceFlash] = useState<'up' | 'down' | null>(null);
   const prevPriceRef = useRef<number | null>(null);
@@ -87,6 +91,7 @@ export function DashboardPage({
   useEffect(() => {
     prevPriceRef.current = null;
     lastAutoAnalysisRef.current = null;
+    lastAutoSignalRef.current = null;
     setLlmAnalysis(null);
     setLlmError(null);
     setSavedNotice(null);
@@ -152,66 +157,104 @@ export function DashboardPage({
     [snapshot, symbol, timeframe]
   );
 
-  // Auto-run analysis as soon as each live market snapshot finishes loading
+  // Auto-run analysis as soon as each live market snapshot finishes loading (when autoSignal is off)
   useEffect(() => {
+    if (autoSignal) return;
     if (!snapshot || snapshot.symbol !== symbol || snapshot.timeframe !== timeframe) return;
     const key = `${symbol}:${timeframe}:${snapshot.llmConfigured.activeProvider}`;
     if (lastAutoAnalysisRef.current === key) return;
     lastAutoAnalysisRef.current = key;
     void handleRunAnalysis(snapshot);
-  }, [snapshot, symbol, timeframe, handleRunAnalysis]);
+  }, [autoSignal, snapshot, symbol, timeframe, handleRunAnalysis]);
 
-  // Keep Dashboard market analysis fresh every 3 minutes while visible
+  const handleGenerateAndSave = useCallback(
+    async (isAuto = false, snapOverride?: MarketSnapshotResponse) => {
+      const target = snapOverride ?? snapshot;
+      setGenerating(true);
+      if (!isAuto) setSavedNotice(null);
+      try {
+        const hasRecentSame =
+          isAuto &&
+          recentSignalsRef.current.some(
+            (s) =>
+              s.symbol === symbol &&
+              s.timeframe === timeframe &&
+              Date.now() - s.createdAt < 15 * 60_000
+          );
+        const saveToHistory = !isAuto || !hasRecentSame;
+        const hasLLM = Boolean(target && target.llmConfigured.activeProvider !== 'none');
+
+        const res = await fetch('/api/signals/generate', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            symbol,
+            timeframe,
+            includeLLM: hasLLM,
+            saveToHistory,
+            weights: weightsDraft ?? undefined,
+          }),
+        });
+        const data = (await res.json()) as {
+          signal?: StoredSignal;
+          llm?: LLMAnalysis | null;
+          snapshot?: MarketSnapshotResponse;
+          error?: string;
+        };
+        if (!res.ok || !data.signal) {
+          throw new Error(data.error || 'Could not evaluate signal.');
+        }
+        if (data.snapshot) {
+          setSnapshot({ ...data.snapshot, latestSignal: data.signal });
+        }
+        if (data.llm) {
+          setLlmAnalysis(data.llm);
+        } else if (!hasLLM) {
+          // If no external LLM key is set, also populate the free Quant Analysis panel automatically
+          void handleRunAnalysis(data.snapshot ?? target ?? undefined);
+        }
+        if (saveToHistory) {
+          setRecentSignals((prev) => [data.signal!, ...prev].slice(0, 6));
+          setSavedNotice(
+            `${isAuto ? 'Auto-saved' : 'Saved'} ${data.signal.symbol} ${data.signal.timeframe} ${data.signal.direction.replace('_', ' ')} signal (${data.signal.confidence}% confidence) to outcome tracker.`
+          );
+        }
+      } catch (err) {
+        if (isAuto) {
+          setLlmError(err instanceof Error ? err.message : 'Auto signal evaluation failed.');
+        } else {
+          setError(err instanceof Error ? err.message : 'Signal evaluation failed.');
+        }
+      } finally {
+        setGenerating(false);
+      }
+    },
+    [snapshot, symbol, timeframe, weightsDraft, handleRunAnalysis]
+  );
+
+  // Auto-run signal evaluation + AI synthesis when each pair/timeframe snapshot loads
+  useEffect(() => {
+    if (!autoSignal) return;
+    if (!snapshot || snapshot.symbol !== symbol || snapshot.timeframe !== timeframe) return;
+    const key = `${symbol}:${timeframe}:${snapshot.llmConfigured.activeProvider}`;
+    if (lastAutoSignalRef.current === key) return;
+    lastAutoSignalRef.current = key;
+    void handleGenerateAndSave(true, snapshot);
+  }, [autoSignal, snapshot, symbol, timeframe, handleGenerateAndSave]);
+
+  // Keep live Signal + Market Analysis auto-updated every 3 minutes while tab is visible
   useEffect(() => {
     if (!snapshot) return;
     const timer = window.setInterval(() => {
-      if (document.visibilityState === 'visible') {
+      if (document.visibilityState !== 'visible') return;
+      if (autoSignal) {
+        void handleGenerateAndSave(true);
+      } else {
         void handleRunAnalysis();
       }
     }, 180_000);
     return () => window.clearInterval(timer);
-  }, [snapshot, handleRunAnalysis]);
-
-  const handleGenerateAndSave = async () => {
-    setGenerating(true);
-    setSavedNotice(null);
-    try {
-      const res = await fetch('/api/signals/generate', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          symbol,
-          timeframe,
-          includeLLM: snapshot?.llmConfigured.activeProvider !== 'none',
-          saveToHistory: true,
-          weights: weightsDraft ?? undefined,
-        }),
-      });
-      const data = (await res.json()) as {
-        signal?: StoredSignal;
-        llm?: LLMAnalysis | null;
-        snapshot?: MarketSnapshotResponse;
-        error?: string;
-      };
-      if (!res.ok || !data.signal) {
-        throw new Error(data.error || 'Could not evaluate signal.');
-      }
-      if (data.snapshot) {
-        setSnapshot({ ...data.snapshot, latestSignal: data.signal });
-      }
-      if (data.llm) {
-        setLlmAnalysis(data.llm);
-      }
-      setRecentSignals((prev) => [data.signal!, ...prev].slice(0, 6));
-      setSavedNotice(
-        `Saved ${data.signal.symbol} ${data.signal.timeframe} ${data.signal.direction.replace('_', ' ')} signal (${data.signal.confidence}% confidence) to outcome tracker.`
-      );
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Signal evaluation failed.');
-    } finally {
-      setGenerating(false);
-    }
-  };
+  }, [snapshot, autoSignal, handleGenerateAndSave, handleRunAnalysis]);
 
   const handleSaveWeights = async () => {
     if (!weightsDraft) return;
@@ -415,9 +458,11 @@ export function DashboardPage({
           <LiveSignalCard
             signal={displayedSignal}
             generating={generating}
-            onGenerate={() => void handleGenerateAndSave()}
+            onGenerate={() => void handleGenerateAndSave(false)}
             onSendToRisk={handleSendToRisk}
             llmProvider={snapshot.llmConfigured.activeProvider}
+            autoSignal={autoSignal}
+            onToggleAutoSignal={() => setAutoSignal((v) => !v)}
           />
 
           {/* TradingView Chart + Market Analysis Side-by-Side */}

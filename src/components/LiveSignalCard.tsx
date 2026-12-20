@@ -16,12 +16,16 @@ export function LiveSignalCard({
   onGenerate,
   onSendToRisk,
   llmProvider,
+  autoSignal = true,
+  onToggleAutoSignal,
 }: {
   signal: StoredSignal;
   generating: boolean;
   onGenerate: () => void;
   onSendToRisk: (signal: StoredSignal) => void;
   llmProvider: LLMProvider | 'none';
+  autoSignal?: boolean;
+  onToggleAutoSignal?: () => void;
 }) {
   const isBuy = signal.direction === 'BUY';
   const isSell = signal.direction === 'SELL';
@@ -83,6 +87,19 @@ export function LiveSignalCard({
             </div>
 
             <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+              {onToggleAutoSignal && (
+                <button
+                  type="button"
+                  onClick={onToggleAutoSignal}
+                  className={`rounded-lg border px-3 py-2.5 text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                    autoSignal
+                      ? 'border-emerald-500/35 bg-emerald-500/10 text-emerald-300'
+                      : 'border-white/12 bg-white/[0.03] text-slate-400 hover:text-white'
+                  }`}
+                >
+                  Auto-Signal: {autoSignal ? 'ON' : 'OFF'}
+                </button>
+              )}
               <button
                 type="button"
                 onClick={onGenerate}
@@ -97,7 +114,7 @@ export function LiveSignalCard({
                 {generating
                   ? 'Evaluating...'
                   : llmProvider !== 'none'
-                  ? `Run AI Signal & Save`
+                  ? 'Refresh & Save Signal'
                   : 'Evaluate & Save Signal'}
               </button>
               <button
