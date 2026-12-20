@@ -8,7 +8,7 @@ import {
   Trash2,
   Sparkles,
 } from 'lucide-react';
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import type {
   AIModuleKind,
   AIModuleResult,
@@ -95,10 +95,15 @@ export function AISuitePage({
   const [results, setResults] = useState<Partial<Record<AIModuleKind, AIModuleResult>>>({});
   const [loadingModule, setLoadingModule] = useState<AIModuleKind | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [autoRun, setAutoRun] = useState(true);
+  const inFlightKeyRef = useRef<string | null>(null);
+  const completedKeysRef = useRef<Set<string>>(new Set());
 
   // Trade Journal state
   const [journalEntries, setJournalEntries] = useState<TradeJournalEntry[]>([]);
   const [journalNote, setJournalNote] = useState('');
+  const journalNoteRef = useRef('');
+  journalNoteRef.current = journalNote;
   const [entryDirection, setEntryDirection] = useState<TradeJournalEntry['direction']>('BUY');
   const [entryOutcome, setEntryOutcome] = useState<TradeJournalEntry['outcome']>('OPEN');
   const [savingNote, setSavingNote] = useState(false);
@@ -129,33 +134,72 @@ export function AISuitePage({
     void loadStatusAndJournal();
   }, [loadStatusAndJournal]);
 
-  const handleRunModule = async (mod: AIModuleKind) => {
-    setLoadingModule(mod);
-    setError(null);
-    const useQuant = !llmStatus || llmStatus.activeProvider === 'none';
-    const endpoint = useQuant ? '/api/quant/module' : '/api/ai/module';
-    try {
-      const res = await fetch(endpoint, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          module: mod,
-          symbol,
-          timeframe,
-          journalNote: mod === 'trade_journal' && journalNote.trim() ? journalNote.trim() : undefined,
-        }),
-      });
-      const body = (await res.json()) as AIModuleResult & { error?: string };
-      if (!res.ok) {
-        throw new Error(body.error || 'Failed to run analysis module.');
+  const handleRunModule = useCallback(
+    async (mod: AIModuleKind, force = false) => {
+      if (!llmStatus) return;
+      const key = `${mod}:${symbol}:${timeframe}:${llmStatus.activeProvider}`;
+      if (!force && (inFlightKeyRef.current === key || completedKeysRef.current.has(key))) {
+        return;
       }
-      setResults((prev) => ({ ...prev, [mod]: body }));
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to execute analysis module.');
-    } finally {
-      setLoadingModule(null);
-    }
-  };
+      inFlightKeyRef.current = key;
+      setLoadingModule(mod);
+      setError(null);
+      const useQuant = llmStatus.activeProvider === 'none';
+      const endpoint = useQuant ? '/api/quant/module' : '/api/ai/module';
+      try {
+        const res = await fetch(endpoint, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            module: mod,
+            symbol,
+            timeframe,
+            journalNote:
+              mod === 'trade_journal' && journalNoteRef.current.trim()
+                ? journalNoteRef.current.trim()
+                : undefined,
+          }),
+        });
+        const body = (await res.json()) as AIModuleResult & { error?: string };
+        if (!res.ok) {
+          throw new Error(body.error || 'Failed to run analysis module.');
+        }
+        completedKeysRef.current.add(key);
+        setResults((prev) => ({ ...prev, [mod]: body }));
+      } catch (err) {
+        setError(err instanceof Error ? err.message : 'Unable to execute analysis module.');
+      } finally {
+        if (inFlightKeyRef.current === key) {
+          inFlightKeyRef.current = null;
+        }
+        setLoadingModule(null);
+      }
+    },
+    [llmStatus, symbol, timeframe]
+  );
+
+  // Clear cached module outputs whenever pair or timeframe changes
+  useEffect(() => {
+    setResults({});
+    completedKeysRef.current.clear();
+  }, [symbol, timeframe]);
+
+  // Automatically execute the active module when ready or switched
+  useEffect(() => {
+    if (!autoRun || !llmStatus) return;
+    void handleRunModule(activeModule, false);
+  }, [autoRun, llmStatus, activeModule, symbol, timeframe, handleRunModule]);
+
+  // Background auto-refresh every 3 minutes while tab is visible
+  useEffect(() => {
+    if (!autoRun || !llmStatus) return;
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        void handleRunModule(activeModule, true);
+      }
+    }, 180_000);
+    return () => window.clearInterval(timer);
+  }, [autoRun, llmStatus, activeModule, handleRunModule]);
 
   const handleSaveJournal = async (e: FormEvent) => {
     e.preventDefault();
@@ -331,19 +375,35 @@ export function AISuitePage({
               </div>
             </div>
 
-            <button
-              type="button"
-              onClick={() => void handleRunModule(activeModule)}
-              disabled={loadingModule === activeModule}
-              className="inline-flex items-center gap-2 rounded-lg bg-amber-400 px-4 py-2 text-xs font-semibold text-neutral-950 transition-colors hover:bg-amber-300 disabled:opacity-60 cursor-pointer whitespace-nowrap"
-            >
-              <Sparkles className="h-3.5 w-3.5" />
-              {loadingModule === activeModule
-                ? 'Analyzing...'
-                : isUnconfigured
-                ? `Run ${activeMeta.label} (Free)`
-                : `Run ${activeMeta.label}`}
-            </button>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setAutoRun((v) => !v)}
+                className={`rounded-lg border px-3 py-2 text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                  autoRun
+                    ? 'border-emerald-500/35 bg-emerald-500/10 text-emerald-300'
+                    : 'border-white/10 bg-white/[0.03] text-slate-400 hover:text-white'
+                }`}
+              >
+                Auto-Run: {autoRun ? 'ON' : 'OFF'}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => void handleRunModule(activeModule, true)}
+                disabled={loadingModule === activeModule}
+                className="inline-flex items-center gap-2 rounded-lg bg-amber-400 px-4 py-2 text-xs font-semibold text-neutral-950 transition-colors hover:bg-amber-300 disabled:opacity-60 cursor-pointer whitespace-nowrap"
+              >
+                <Sparkles className="h-3.5 w-3.5" />
+                {loadingModule === activeModule
+                  ? 'Running...'
+                  : currentResult
+                  ? 'Refresh Now'
+                  : isUnconfigured
+                  ? `Run ${activeMeta.label} (Free)`
+                  : `Run ${activeMeta.label}`}
+              </button>
+            </div>
           </div>
 
           <div className="p-5">

@@ -86,6 +86,7 @@ export function DashboardPage({
 
   useEffect(() => {
     prevPriceRef.current = null;
+    lastAutoAnalysisRef.current = null;
     setLlmAnalysis(null);
     setLlmError(null);
     setSavedNotice(null);
@@ -122,28 +123,54 @@ export function DashboardPage({
     void fetchSnapshot();
   }, [fetchSnapshot]);
 
-  const handleRunAnalysis = async () => {
-    setLlmLoading(true);
-    setLlmError(null);
-    const useQuant = !snapshot || snapshot.llmConfigured.activeProvider === 'none';
-    const endpoint = useQuant ? '/api/quant/analyze' : '/api/analyze';
-    try {
-      const res = await fetch(endpoint, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ symbol, timeframe }),
-      });
-      const data = (await res.json()) as LLMAnalysis & { error?: string };
-      if (!res.ok) {
-        throw new Error(data.error || 'Analysis request failed.');
+  const lastAutoAnalysisRef = useRef<string | null>(null);
+
+  const handleRunAnalysis = useCallback(
+    async (snap?: MarketSnapshotResponse) => {
+      const target = snap ?? snapshot;
+      setLlmLoading(true);
+      setLlmError(null);
+      const useQuant = !target || target.llmConfigured.activeProvider === 'none';
+      const endpoint = useQuant ? '/api/quant/analyze' : '/api/analyze';
+      try {
+        const res = await fetch(endpoint, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ symbol, timeframe }),
+        });
+        const data = (await res.json()) as LLMAnalysis & { error?: string };
+        if (!res.ok) {
+          throw new Error(data.error || 'Analysis request failed.');
+        }
+        setLlmAnalysis(data);
+      } catch (err) {
+        setLlmError(err instanceof Error ? err.message : 'Analysis failed.');
+      } finally {
+        setLlmLoading(false);
       }
-      setLlmAnalysis(data);
-    } catch (err) {
-      setLlmError(err instanceof Error ? err.message : 'Analysis failed.');
-    } finally {
-      setLlmLoading(false);
-    }
-  };
+    },
+    [snapshot, symbol, timeframe]
+  );
+
+  // Auto-run analysis as soon as each live market snapshot finishes loading
+  useEffect(() => {
+    if (!snapshot || snapshot.symbol !== symbol || snapshot.timeframe !== timeframe) return;
+    const key = `${symbol}:${timeframe}:${snapshot.llmConfigured.activeProvider}`;
+    if (lastAutoAnalysisRef.current === key) return;
+    lastAutoAnalysisRef.current = key;
+    void handleRunAnalysis(snapshot);
+  }, [snapshot, symbol, timeframe, handleRunAnalysis]);
+
+  // Keep Dashboard market analysis fresh every 3 minutes while visible
+  useEffect(() => {
+    if (!snapshot) return;
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        void handleRunAnalysis();
+      }
+    }, 180_000);
+    return () => window.clearInterval(timer);
+  }, [snapshot, handleRunAnalysis]);
 
   const handleGenerateAndSave = async () => {
     setGenerating(true);
