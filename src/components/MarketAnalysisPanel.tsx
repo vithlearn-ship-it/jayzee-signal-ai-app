@@ -1,5 +1,12 @@
 import { AlertCircle, RefreshCw, Sparkles } from 'lucide-react';
-import type { LLMAnalysis, SymbolPair } from '../lib/types.ts';
+import type { LLMAnalysis, LLMProvider, SymbolPair } from '../lib/types.ts';
+
+const PROVIDER_LABELS: Record<LLMProvider, string> = {
+  anthropic: 'Anthropic Claude',
+  groq: 'Groq (Free)',
+  openrouter: 'OpenRouter (Free)',
+  gemini: 'Gemini',
+};
 
 function fmt(val: number, symbol: SymbolPair) {
   return val.toLocaleString('en-US', {
@@ -20,7 +27,7 @@ export function MarketAnalysisPanel({
   loading: boolean;
   error: string | null;
   symbol: SymbolPair;
-  activeProvider: 'anthropic' | 'gemini' | 'none';
+  activeProvider: LLMProvider | 'none';
   onRunAnalysis: () => void;
 }) {
   return (
@@ -33,7 +40,7 @@ export function MarketAnalysisPanel({
           <p className="mt-0.5 text-xs text-slate-400">
             Structured synthesis validated against live spot levels
             {activeProvider !== 'none'
-              ? ` · Provider: ${activeProvider === 'anthropic' ? 'Anthropic Claude' : 'Gemini'}`
+              ? ` · Provider: ${PROVIDER_LABELS[activeProvider]}`
               : ' · Free Built-in Quant Engine'}
           </p>
         </div>

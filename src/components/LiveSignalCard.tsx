@@ -1,6 +1,6 @@
 import { motion, AnimatePresence } from 'framer-motion';
 import { AlertTriangle, ArrowDownRight, ArrowUpRight, Minus, RefreshCw, Sparkles } from 'lucide-react';
-import type { StoredSignal } from '../lib/types.ts';
+import type { LLMProvider, StoredSignal } from '../lib/types.ts';
 import { ConfidenceGauge } from './ConfidenceGauge.tsx';
 
 function formatPrice(val: number, symbol: 'XAUUSD' | 'BTCUSD'): string {
@@ -21,7 +21,7 @@ export function LiveSignalCard({
   generating: boolean;
   onGenerate: () => void;
   onSendToRisk: (signal: StoredSignal) => void;
-  llmProvider: 'anthropic' | 'gemini' | 'none';
+  llmProvider: LLMProvider | 'none';
 }) {
   const isBuy = signal.direction === 'BUY';
   const isSell = signal.direction === 'SELL';

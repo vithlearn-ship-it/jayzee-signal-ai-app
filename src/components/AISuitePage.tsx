@@ -12,6 +12,7 @@ import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import type {
   AIModuleKind,
   AIModuleResult,
+  LLMProvider,
   SymbolPair,
   Timeframe,
   TradeJournalEntry,
@@ -85,8 +86,10 @@ export function AISuitePage({
   const [timeframe, setTimeframe] = useState<Timeframe>('H1');
   const [llmStatus, setLlmStatus] = useState<{
     anthropic: boolean;
+    groq: boolean;
+    openrouter: boolean;
     gemini: boolean;
-    activeProvider: 'anthropic' | 'gemini' | 'none';
+    activeProvider: LLMProvider | 'none';
   } | null>(null);
 
   const [results, setResults] = useState<Partial<Record<AIModuleKind, AIModuleResult>>>({});
@@ -265,9 +268,9 @@ export function AISuitePage({
             <p className="text-emerald-100/80">
               All 5 modules run live right now using deterministic calculations from real market
               data, order-book walls, footprint delta, RSS news, and your stored outcomes. Optional
-              LLM keys (<code className="font-mono text-emerald-300">GEMINI_API_KEY</code> /{' '}
-              <code className="font-mono text-emerald-300">ANTHROPIC_API_KEY</code>) can be added
-              anytime later.
+              free LLM keys (<code className="font-mono text-emerald-300">GROQ_API_KEY</code> or{' '}
+              <code className="font-mono text-emerald-300">OPENROUTER_API_KEY</code>) or paid keys
+              can be added anytime.
             </p>
           </div>
         </div>

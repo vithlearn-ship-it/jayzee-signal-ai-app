@@ -3,6 +3,7 @@ import type {
   FootprintReport,
   HeatmapReport,
   LLMAnalysis,
+  LLMProvider,
   NewsReport,
   SymbolPair,
   TechnicalReport,
@@ -13,13 +14,55 @@ import { log } from './logger.ts';
 
 export function getLLMConfigStatus() {
   const anthropic = Boolean(process.env.ANTHROPIC_API_KEY?.trim());
+  const groq = Boolean(process.env.GROQ_API_KEY?.trim());
+  const openrouter = Boolean(process.env.OPENROUTER_API_KEY?.trim());
   const gemini = Boolean(process.env.GEMINI_API_KEY?.trim());
-  const activeProvider: 'anthropic' | 'gemini' | 'none' = anthropic
+  const activeProvider: LLMProvider | 'none' = anthropic
     ? 'anthropic'
+    : groq
+    ? 'groq'
+    : openrouter
+    ? 'openrouter'
     : gemini
     ? 'gemini'
     : 'none';
-  return { anthropic, gemini, activeProvider };
+  return { anthropic, groq, openrouter, gemini, activeProvider };
+}
+
+export async function callOpenAICompatibleJSON(params: {
+  url: string;
+  apiKey: string;
+  model: string;
+  system: string;
+  prompt: string;
+  extraHeaders?: Record<string, string>;
+}): Promise<string> {
+  const response = await fetch(params.url, {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      authorization: `Bearer ${params.apiKey.trim()}`,
+      ...params.extraHeaders,
+    },
+    body: JSON.stringify({
+      model: params.model,
+      temperature: 0.2,
+      response_format: { type: 'json_object' },
+      messages: [
+        { role: 'system', content: params.system },
+        { role: 'user', content: params.prompt },
+      ],
+    }),
+  });
+  if (!response.ok) {
+    throw new Error(`LLM API HTTP ${response.status}`);
+  }
+  const data = (await response.json()) as {
+    choices?: Array<{ message?: { content?: string } }>;
+  };
+  const text = data.choices?.[0]?.message?.content?.trim();
+  if (!text) throw new Error('Empty response returned by LLM provider.');
+  return text;
 }
 
 function buildPrompt(params: {
@@ -133,7 +176,7 @@ function sanitizeLLMOutput(
   parsedRaw: unknown,
   spotPrice: number,
   technical: TechnicalReport,
-  provider: 'anthropic' | 'gemini',
+  provider: LLMProvider,
   model: string
 ): LLMAnalysis {
   const parsed = LLMAnalysisOutputSchema.parse(parsedRaw);
@@ -191,10 +234,11 @@ export async function runLLMAutoAnalysis(params: {
   footprint: FootprintReport;
   news: NewsReport;
 }): Promise<LLMAnalysis> {
-  const { anthropic, gemini } = getLLMConfigStatus();
+  const { anthropic, groq, openrouter, gemini } = getLLMConfigStatus();
   const prompt = buildPrompt(params);
+  let lastError: unknown = null;
 
-  // Option 1: Anthropic Claude API when ANTHROPIC_API_KEY is explicitly configured
+  // Option 1: Anthropic Claude API
   if (anthropic) {
     const model = process.env.ANTHROPIC_MODEL || 'claude-sonnet-4-5';
     try {
@@ -222,14 +266,60 @@ export async function runLLMAutoAnalysis(params: {
       const rawJson = extractJsonObject(text);
       return sanitizeLLMOutput(rawJson, params.spotPrice, params.technical, 'anthropic', model);
     } catch (err) {
+      lastError = err;
       log('error', 'anthropic_analysis_failed', {
         error: err instanceof Error ? err.message : String(err),
       });
-      if (!gemini) throw err;
     }
   }
 
-  // Option 2: Gemini Interactions API (default in AI Studio runtime)
+  // Option 2: Groq Free Tier (no credit card required)
+  if (groq) {
+    const model = process.env.GROQ_MODEL || 'llama-3.3-70b-versatile';
+    try {
+      const text = await callOpenAICompatibleJSON({
+        url: 'https://api.groq.com/openai/v1/chat/completions',
+        apiKey: process.env.GROQ_API_KEY!,
+        model,
+        system: SYSTEM_INSTRUCTION,
+        prompt,
+      });
+      const rawJson = extractJsonObject(text);
+      return sanitizeLLMOutput(rawJson, params.spotPrice, params.technical, 'groq', model);
+    } catch (err) {
+      lastError = err;
+      log('error', 'groq_analysis_failed', {
+        error: err instanceof Error ? err.message : String(err),
+      });
+    }
+  }
+
+  // Option 3: OpenRouter Free Tier (no credit card required)
+  if (openrouter) {
+    const model = process.env.OPENROUTER_MODEL || 'meta-llama/llama-3.3-70b-instruct:free';
+    try {
+      const text = await callOpenAICompatibleJSON({
+        url: 'https://openrouter.ai/api/v1/chat/completions',
+        apiKey: process.env.OPENROUTER_API_KEY!,
+        model,
+        system: SYSTEM_INSTRUCTION,
+        prompt,
+        extraHeaders: {
+          'HTTP-Referer': process.env.APP_URL || 'http://localhost:3000',
+          'X-Title': 'JayZee Signal AI',
+        },
+      });
+      const rawJson = extractJsonObject(text);
+      return sanitizeLLMOutput(rawJson, params.spotPrice, params.technical, 'openrouter', model);
+    } catch (err) {
+      lastError = err;
+      log('error', 'openrouter_analysis_failed', {
+        error: err instanceof Error ? err.message : String(err),
+      });
+    }
+  }
+
+  // Option 4: Gemini Interactions API
   if (gemini) {
     const model = 'gemini-helium';
     const ai = new GoogleGenAI({
@@ -260,7 +350,9 @@ export async function runLLMAutoAnalysis(params: {
     return sanitizeLLMOutput(rawJson, params.spotPrice, params.technical, 'gemini', model);
   }
 
+  if (lastError) throw lastError;
+
   throw new Error(
-    'No LLM API key is configured on the server. Configure GEMINI_API_KEY or ANTHROPIC_API_KEY in environment variables.'
+    'No LLM API key is configured on the server. Configure GROQ_API_KEY, OPENROUTER_API_KEY, GEMINI_API_KEY, or ANTHROPIC_API_KEY in environment variables.'
   );
 }

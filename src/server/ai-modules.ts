@@ -8,7 +8,7 @@ import type {
   StoredSignal,
   TradeJournalEntry,
 } from '../lib/types.ts';
-import { getLLMConfigStatus } from './llm.ts';
+import { callOpenAICompatibleJSON, getLLMConfigStatus } from './llm.ts';
 import { log } from './logger.ts';
 
 export const AIModuleRequestSchema = z.object({
@@ -269,10 +269,11 @@ export async function runSpecializedAIModule(params: {
   journalEntries: TradeJournalEntry[];
   journalNote?: string;
 }): Promise<AIModuleResult> {
-  const { anthropic, gemini } = getLLMConfigStatus();
+  const { anthropic, groq, openrouter, gemini } = getLLMConfigStatus();
   const meta = MODULE_META[params.module];
-  const systemInstruction = `You are the "${meta.title}" inside JayZee Signal AI. ${meta.role} Never invent prices or fake historical statistics. Respond strictly with JSON matching the schema. Keep tone objective, crisp, and actionable with explicit risk warnings.`;
+  const systemInstruction = `You are the "${meta.title}" inside JayZee Signal AI. ${meta.role} Never invent prices or fake historical statistics. Respond strictly with a JSON object matching these exact keys: stance ("BULLISH"|"BEARISH"|"NEUTRAL"|"CAUTION"), score (number -100..100), confidence (number 0..100), headline (string), summary (string), metrics (array of 2-6 {label, value} strings), findings (array of 2-6 strings), actionPlan (array of 1-5 strings), riskWarnings (array of 0-4 strings). Keep tone objective, crisp, and actionable with explicit risk warnings.`;
   const inputPayload = buildModulePayload(params);
+  let lastError: unknown = null;
 
   if (anthropic) {
     const model = process.env.ANTHROPIC_MODEL || 'claude-sonnet-4-5';
@@ -310,11 +311,79 @@ export async function runSpecializedAIModule(params: {
         generatedAt: Date.now(),
       };
     } catch (err) {
+      lastError = err;
       log('warn', 'ai_module_anthropic_failed', {
         module: params.module,
         error: err instanceof Error ? err.message : String(err),
       });
-      if (!gemini) throw err;
+    }
+  }
+
+  if (groq) {
+    const model = process.env.GROQ_MODEL || 'llama-3.3-70b-versatile';
+    try {
+      const text = await callOpenAICompatibleJSON({
+        url: 'https://api.groq.com/openai/v1/chat/completions',
+        apiKey: process.env.GROQ_API_KEY!,
+        model,
+        system: systemInstruction,
+        prompt: inputPayload,
+      });
+      const parsed = AIModuleOutputSchema.parse(parseJson(text));
+      return {
+        module: params.module,
+        title: meta.title,
+        provider: 'groq',
+        model,
+        symbol: params.snapshot.symbol,
+        timeframe: params.snapshot.timeframe,
+        ...parsed,
+        score: Math.round(parsed.score),
+        confidence: Math.round(parsed.confidence),
+        generatedAt: Date.now(),
+      };
+    } catch (err) {
+      lastError = err;
+      log('warn', 'ai_module_groq_failed', {
+        module: params.module,
+        error: err instanceof Error ? err.message : String(err),
+      });
+    }
+  }
+
+  if (openrouter) {
+    const model = process.env.OPENROUTER_MODEL || 'meta-llama/llama-3.3-70b-instruct:free';
+    try {
+      const text = await callOpenAICompatibleJSON({
+        url: 'https://openrouter.ai/api/v1/chat/completions',
+        apiKey: process.env.OPENROUTER_API_KEY!,
+        model,
+        system: systemInstruction,
+        prompt: inputPayload,
+        extraHeaders: {
+          'HTTP-Referer': process.env.APP_URL || 'http://localhost:3000',
+          'X-Title': 'JayZee Signal AI',
+        },
+      });
+      const parsed = AIModuleOutputSchema.parse(parseJson(text));
+      return {
+        module: params.module,
+        title: meta.title,
+        provider: 'openrouter',
+        model,
+        symbol: params.snapshot.symbol,
+        timeframe: params.snapshot.timeframe,
+        ...parsed,
+        score: Math.round(parsed.score),
+        confidence: Math.round(parsed.confidence),
+        generatedAt: Date.now(),
+      };
+    } catch (err) {
+      lastError = err;
+      log('warn', 'ai_module_openrouter_failed', {
+        module: params.module,
+        error: err instanceof Error ? err.message : String(err),
+      });
     }
   }
 
@@ -358,7 +427,9 @@ export async function runSpecializedAIModule(params: {
     };
   }
 
+  if (lastError) throw lastError;
+
   throw new Error(
-    'No LLM API key is configured on the server. Configure GEMINI_API_KEY or ANTHROPIC_API_KEY in environment variables.'
+    'No LLM API key is configured on the server. Configure GROQ_API_KEY, OPENROUTER_API_KEY, GEMINI_API_KEY, or ANTHROPIC_API_KEY in environment variables.'
   );
 }

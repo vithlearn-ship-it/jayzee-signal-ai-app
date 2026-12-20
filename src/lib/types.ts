@@ -182,8 +182,10 @@ export interface NewsReport {
   summary: string;
 }
 
+export type LLMProvider = 'anthropic' | 'groq' | 'openrouter' | 'gemini';
+
 export interface LLMAnalysis {
-  provider: 'anthropic' | 'gemini' | 'quant_engine' | 'none';
+  provider: LLMProvider | 'quant_engine' | 'none';
   model: string;
   bias: 'BULLISH' | 'BEARISH' | 'NEUTRAL';
   score: number; // -100 to +100
@@ -276,8 +278,10 @@ export interface MarketSnapshotResponse {
   weights: ModuleWeightConfig;
   llmConfigured: {
     anthropic: boolean;
+    groq: boolean;
+    openrouter: boolean;
     gemini: boolean;
-    activeProvider: 'anthropic' | 'gemini' | 'none';
+    activeProvider: LLMProvider | 'none';
   };
 }
 
@@ -367,7 +371,7 @@ export type AIModuleKind =
 export interface AIModuleResult {
   module: AIModuleKind;
   title: string;
-  provider: 'anthropic' | 'gemini' | 'quant_engine';
+  provider: LLMProvider | 'quant_engine';
   model: string;
   symbol: SymbolPair;
   timeframe: Timeframe;
