@@ -262,6 +262,54 @@ function parseJson(raw: string): unknown {
   return JSON.parse(cleaned);
 }
 
+function normalizeAIModuleOutput(raw: unknown): unknown {
+  if (!raw || typeof raw !== 'object') return raw;
+  const obj = raw as Record<string, unknown>;
+  const rawStance = String(obj.stance ?? obj.bias ?? 'NEUTRAL').toUpperCase();
+  const stance = rawStance.includes('BULL')
+    ? 'BULLISH'
+    : rawStance.includes('BEAR')
+    ? 'BEARISH'
+    : rawStance.includes('CAUT') || rawStance.includes('WARN')
+    ? 'CAUTION'
+    : 'NEUTRAL';
+
+  const toNum = (v: unknown, fb: number) => {
+    const n = typeof v === 'number' ? v : typeof v === 'string' ? Number(v.replace(/[^0-9.-]/g, '')) : NaN;
+    return Number.isFinite(n) ? n : fb;
+  };
+  const toStrArr = (v: unknown, max: number) =>
+    Array.isArray(v)
+      ? v.map((x) => (typeof x === 'string' ? x.trim() : String(x))).filter(Boolean).slice(0, max)
+      : typeof v === 'string' && v.trim()
+      ? [v.trim()]
+      : [];
+
+  const rawMetrics = Array.isArray(obj.metrics) ? obj.metrics : [];
+  const metrics = rawMetrics
+    .map((m) => {
+      if (!m || typeof m !== 'object') return null;
+      const item = m as Record<string, unknown>;
+      const label = String(item.label ?? item.name ?? item.key ?? '').trim().slice(0, 40);
+      const value = String(item.value ?? item.val ?? '').trim().slice(0, 60);
+      return label && value ? { label, value } : null;
+    })
+    .filter((x): x is { label: string; value: string } => x !== null)
+    .slice(0, 6);
+
+  return {
+    stance,
+    score: Math.max(-100, Math.min(100, Math.round(toNum(obj.score, 0)))),
+    confidence: Math.max(0, Math.min(100, Math.round(toNum(obj.confidence, 50)))),
+    headline: String(obj.headline ?? obj.title ?? '').trim().slice(0, 140),
+    summary: String(obj.summary ?? obj.analysis ?? obj.overview ?? '').trim().slice(0, 600),
+    metrics,
+    findings: toStrArr(obj.findings ?? obj.keyFindings ?? obj.key_findings ?? obj.insights, 6),
+    actionPlan: toStrArr(obj.actionPlan ?? obj.action_plan ?? obj.actions ?? obj.recommendations, 5),
+    riskWarnings: toStrArr(obj.riskWarnings ?? obj.risk_warnings ?? obj.warnings ?? obj.risks, 4),
+  };
+}
+
 export async function runSpecializedAIModule(params: {
   module: AIModuleKind;
   snapshot: MarketSnapshotResponse;
@@ -271,7 +319,19 @@ export async function runSpecializedAIModule(params: {
 }): Promise<AIModuleResult> {
   const { anthropic, groq, openrouter, gemini } = getLLMConfigStatus();
   const meta = MODULE_META[params.module];
-  const systemInstruction = `You are the "${meta.title}" inside JayZee Signal AI. ${meta.role} Never invent prices or fake historical statistics. Respond strictly with a JSON object matching these exact keys: stance ("BULLISH"|"BEARISH"|"NEUTRAL"|"CAUTION"), score (number -100..100), confidence (number 0..100), headline (string), summary (string), metrics (array of 2-6 {label, value} strings), findings (array of 2-6 strings), actionPlan (array of 1-5 strings), riskWarnings (array of 0-4 strings). Keep tone objective, crisp, and actionable with explicit risk warnings.`;
+  const systemInstruction = `You are the "${meta.title}" inside JayZee Signal AI. ${meta.role} Never invent prices or fake historical statistics. Respond strictly with a single valid JSON object matching this exact template:
+{
+  "stance": "BULLISH" | "BEARISH" | "NEUTRAL" | "CAUTION",
+  "score": <integer -100 to 100>,
+  "confidence": <integer 0 to 100>,
+  "headline": "<concise headline>",
+  "summary": "<concise summary paragraph>",
+  "metrics": [{"label": "<short label>", "value": "<short value>"}],
+  "findings": ["<finding 1>", "<finding 2>"],
+  "actionPlan": ["<step 1>", "<step 2>"],
+  "riskWarnings": ["<warning 1>"]
+}
+Keep tone objective, crisp, and actionable with explicit risk warnings.`;
   const inputPayload = buildModulePayload(params);
   let lastError: unknown = null;
 
@@ -297,7 +357,7 @@ export async function runSpecializedAIModule(params: {
         content?: Array<{ type: string; text?: string }>;
       };
       const text = body.content?.find((c) => c.type === 'text')?.text ?? '';
-      const parsed = AIModuleOutputSchema.parse(parseJson(text));
+      const parsed = AIModuleOutputSchema.parse(normalizeAIModuleOutput(parseJson(text)));
       return {
         module: params.module,
         title: meta.title,
@@ -329,7 +389,7 @@ export async function runSpecializedAIModule(params: {
         system: systemInstruction,
         prompt: inputPayload,
       });
-      const parsed = AIModuleOutputSchema.parse(parseJson(text));
+      const parsed = AIModuleOutputSchema.parse(normalizeAIModuleOutput(parseJson(text)));
       return {
         module: params.module,
         title: meta.title,
@@ -365,7 +425,7 @@ export async function runSpecializedAIModule(params: {
           'X-Title': 'JayZee Signal AI',
         },
       });
-      const parsed = AIModuleOutputSchema.parse(parseJson(text));
+      const parsed = AIModuleOutputSchema.parse(normalizeAIModuleOutput(parseJson(text)));
       return {
         module: params.module,
         title: meta.title,
@@ -411,7 +471,7 @@ export async function runSpecializedAIModule(params: {
 
     const text = interaction.output_text?.trim();
     if (!text) throw new Error('Empty response returned by AI module.');
-    const parsed = AIModuleOutputSchema.parse(parseJson(text));
+    const parsed = AIModuleOutputSchema.parse(normalizeAIModuleOutput(parseJson(text)));
 
     return {
       module: params.module,

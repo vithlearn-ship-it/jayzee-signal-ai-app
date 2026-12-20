@@ -233,8 +233,22 @@ function buildPrompt(params: {
   );
 }
 
-const SYSTEM_INSTRUCTION =
-  'You are an institutional quantitative analyst for JayZee Signal AI. Synthesize multi-module market telemetry into objective, risk-disciplined JSON analysis. Never invent price levels outside the provided spot range.';
+const SYSTEM_INSTRUCTION = `You are an institutional quantitative analyst for JayZee Signal AI. Synthesize multi-module market telemetry into objective, risk-disciplined JSON analysis. Never invent price levels outside the provided spot range.
+Respond strictly with a single valid JSON object matching this exact structure and key names (camelCase):
+{
+  "bias": "BULLISH" | "BEARISH" | "NEUTRAL",
+  "score": <number between -100 and 100>,
+  "confidence": <number between 0 and 100>,
+  "keyLevels": {
+    "support": [<number>, <number>],
+    "resistance": [<number>, <number>],
+    "pivot": <number near spotPrice>
+  },
+  "scenario": "<concise 1-2 sentence market scenario>",
+  "invalidation": "<specific price/structure condition that invalidates the bias>",
+  "reasoning": ["<point 1>", "<point 2>", "<point 3>"],
+  "riskWarnings": ["<risk note 1>"]
+}`;
 
 const JSON_SCHEMA = {
   type: 'object',
@@ -268,6 +282,83 @@ const JSON_SCHEMA = {
   ],
 };
 
+function asNum(v: unknown, fallback: number): number {
+  const n = typeof v === 'number' ? v : typeof v === 'string' ? Number(v.replace(/[^0-9.-]/g, '')) : NaN;
+  return Number.isFinite(n) ? n : fallback;
+}
+
+function asNumArray(v: unknown, fallback: number[]): number[] {
+  if (Array.isArray(v)) {
+    const nums = v
+      .map((x) => asNum(x, NaN))
+      .filter((n) => Number.isFinite(n) && n > 0);
+    if (nums.length > 0) return nums;
+  }
+  return fallback;
+}
+
+function asStrArray(v: unknown): string[] {
+  if (Array.isArray(v)) {
+    return v
+      .map((x) => (typeof x === 'string' ? x.trim() : typeof x === 'object' && x !== null ? JSON.stringify(x) : String(x)))
+      .filter((s) => s.length > 0);
+  }
+  if (typeof v === 'string' && v.trim()) return [v.trim()];
+  return [];
+}
+
+function normalizeRawLLMAnalysis(
+  raw: unknown,
+  spotPrice: number,
+  technical: TechnicalReport
+): unknown {
+  if (!raw || typeof raw !== 'object') return raw;
+  const obj = raw as Record<string, unknown>;
+  const rawLevels = (obj.keyLevels ?? obj.key_levels ?? obj.levels ?? {}) as Record<string, unknown>;
+
+  const rawBias = String(obj.bias ?? obj.stance ?? obj.direction ?? 'NEUTRAL').toUpperCase();
+  const bias = rawBias.includes('BULL') || rawBias === 'BUY'
+    ? 'BULLISH'
+    : rawBias.includes('BEAR') || rawBias === 'SELL'
+    ? 'BEARISH'
+    : 'NEUTRAL';
+
+  const score = Math.max(-100, Math.min(100, Math.round(asNum(obj.score, technical.score))));
+  const confidence = Math.max(0, Math.min(100, Math.round(asNum(obj.confidence, technical.confidence))));
+
+  const scenario =
+    (typeof obj.scenario === 'string' && obj.scenario.trim()) ||
+    (typeof obj.primaryScenario === 'string' && obj.primaryScenario.trim()) ||
+    (typeof obj.primary_scenario === 'string' && obj.primary_scenario.trim()) ||
+    (typeof obj.summary === 'string' && obj.summary.trim()) ||
+    (typeof obj.analysis === 'string' && obj.analysis.trim()) ||
+    undefined;
+
+  const invalidation =
+    (typeof obj.invalidation === 'string' && obj.invalidation.trim()) ||
+    (typeof obj.invalidationCondition === 'string' && obj.invalidationCondition.trim()) ||
+    (typeof obj.invalidation_condition === 'string' && obj.invalidation_condition.trim()) ||
+    undefined;
+
+  const reasoningArr = asStrArray(obj.reasoning ?? obj.reasons ?? obj.findings ?? obj.keyPoints);
+  const warningsArr = asStrArray(obj.riskWarnings ?? obj.risk_warnings ?? obj.warnings ?? obj.risks);
+
+  return {
+    bias,
+    score,
+    confidence,
+    keyLevels: {
+      support: asNumArray(rawLevels.support ?? rawLevels.supports ?? obj.support ?? obj.supports, technical.supports.slice(0, 2)),
+      resistance: asNumArray(rawLevels.resistance ?? rawLevels.resistances ?? obj.resistance ?? obj.resistances, technical.resistances.slice(0, 2)),
+      pivot: asNum(rawLevels.pivot ?? obj.pivot, spotPrice),
+    },
+    scenario,
+    invalidation,
+    reasoning: reasoningArr,
+    riskWarnings: warningsArr,
+  };
+}
+
 function sanitizeLLMOutput(
   parsedRaw: unknown,
   spotPrice: number,
@@ -275,7 +366,8 @@ function sanitizeLLMOutput(
   provider: LLMProvider,
   model: string
 ): LLMAnalysis {
-  const parsed = LLMAnalysisOutputSchema.parse(parsedRaw);
+  const normalized = normalizeRawLLMAnalysis(parsedRaw, spotPrice, technical);
+  const parsed = LLMAnalysisOutputSchema.parse(normalized);
 
   const allPrices = [
     parsed.keyLevels.pivot,
