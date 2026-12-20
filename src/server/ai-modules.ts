@@ -322,7 +322,7 @@ export async function runSpecializedAIModule(params: {
   if (groq) {
     const model = process.env.GROQ_MODEL || 'llama-3.3-70b-versatile';
     try {
-      const text = await callOpenAICompatibleJSON({
+      const { text, modelUsed } = await callOpenAICompatibleJSON({
         url: 'https://api.groq.com/openai/v1/chat/completions',
         apiKey: process.env.GROQ_API_KEY!,
         model,
@@ -334,7 +334,7 @@ export async function runSpecializedAIModule(params: {
         module: params.module,
         title: meta.title,
         provider: 'groq',
-        model,
+        model: modelUsed,
         symbol: params.snapshot.symbol,
         timeframe: params.snapshot.timeframe,
         ...parsed,
@@ -354,7 +354,7 @@ export async function runSpecializedAIModule(params: {
   if (openrouter) {
     const model = process.env.OPENROUTER_MODEL || 'meta-llama/llama-3.3-70b-instruct:free';
     try {
-      const text = await callOpenAICompatibleJSON({
+      const { text, modelUsed } = await callOpenAICompatibleJSON({
         url: 'https://openrouter.ai/api/v1/chat/completions',
         apiKey: process.env.OPENROUTER_API_KEY!,
         model,
@@ -370,7 +370,7 @@ export async function runSpecializedAIModule(params: {
         module: params.module,
         title: meta.title,
         provider: 'openrouter',
-        model,
+        model: modelUsed,
         symbol: params.snapshot.symbol,
         timeframe: params.snapshot.timeframe,
         ...parsed,

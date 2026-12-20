@@ -29,6 +29,49 @@ export function getLLMConfigStatus() {
   return { anthropic, groq, openrouter, gemini, activeProvider };
 }
 
+function pickBestChatModel(modelIds: string[], isOpenRouter: boolean): string | null {
+  const skip = /whisper|guard|tts|audio|speech|embed|vision|orpheus|playai|distil|compound-beta/i;
+  const candidates = modelIds.filter((id) => !skip.test(id));
+  if (candidates.length === 0) return null;
+
+  if (isOpenRouter) {
+    const free = candidates.filter((id) => id.endsWith(':free'));
+    if (free.length > 0) {
+      return (
+        free.find((id) => /llama-3\.3-70b|llama-4|qwen|gemma|deepseek/i.test(id)) ??
+        free[0]
+      );
+    }
+  }
+
+  return (
+    candidates.find((id) => /llama-3\.3-70b-versatile/i.test(id)) ??
+    candidates.find((id) => /llama-3\.3|llama-4|gpt-oss|qwen3|llama-3\.1-70b|llama-3\.1-8b/i.test(id)) ??
+    candidates[0]
+  );
+}
+
+async function fetchAvailableModels(
+  baseUrl: string,
+  apiKey: string,
+  extraHeaders?: Record<string, string>
+): Promise<string[]> {
+  try {
+    const modelsUrl = baseUrl.replace(/\/chat\/completions$/, '/models');
+    const res = await fetch(modelsUrl, {
+      headers: {
+        authorization: `Bearer ${apiKey.trim()}`,
+        ...extraHeaders,
+      },
+    });
+    if (!res.ok) return [];
+    const data = (await res.json()) as { data?: Array<{ id?: string }> };
+    return (data.data ?? []).map((m) => m.id).filter((id): id is string => Boolean(id));
+  } catch {
+    return [];
+  }
+}
+
 export async function callOpenAICompatibleJSON(params: {
   url: string;
   apiKey: string;
@@ -36,33 +79,86 @@ export async function callOpenAICompatibleJSON(params: {
   system: string;
   prompt: string;
   extraHeaders?: Record<string, string>;
-}): Promise<string> {
-  const response = await fetch(params.url, {
-    method: 'POST',
-    headers: {
-      'content-type': 'application/json',
-      authorization: `Bearer ${params.apiKey.trim()}`,
-      ...params.extraHeaders,
-    },
-    body: JSON.stringify({
-      model: params.model,
+}): Promise<{ text: string; modelUsed: string }> {
+  const send = async (model: string, useJsonMode: boolean) => {
+    const body: Record<string, unknown> = {
+      model,
       temperature: 0.2,
-      response_format: { type: 'json_object' },
       messages: [
         { role: 'system', content: params.system },
         { role: 'user', content: params.prompt },
       ],
-    }),
-  });
-  if (!response.ok) {
-    throw new Error(`LLM API HTTP ${response.status}`);
+    };
+    if (useJsonMode) {
+      body.response_format = { type: 'json_object' };
+    }
+    return fetch(params.url, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        authorization: `Bearer ${params.apiKey.trim()}`,
+        ...params.extraHeaders,
+      },
+      body: JSON.stringify(body),
+    });
+  };
+
+  let activeModel = params.model;
+  let response = await send(activeModel, true);
+
+  // If the configured model returned 404/decommissioned, dynamically query the provider's /models endpoint
+  if (response.status === 404 || response.status === 400) {
+    const errText = await response.text().catch(() => '');
+    const isModelMissing =
+      response.status === 404 || /model_not_found|does not exist|decommissioned|not found/i.test(errText);
+    const isJsonModeUnsupported =
+      response.status === 400 && /response_format|json_object|json mode/i.test(errText);
+
+    if (isJsonModeUnsupported) {
+      response = await send(activeModel, false);
+    } else if (isModelMissing) {
+      const available = await fetchAvailableModels(params.url, params.apiKey, params.extraHeaders);
+      const fallback = pickBestChatModel(
+        available.filter((id) => id !== activeModel),
+        params.url.includes('openrouter.ai')
+      );
+      if (fallback) {
+        log('info', 'llm_model_auto_fallback', { from: activeModel, to: fallback });
+        activeModel = fallback;
+        response = await send(activeModel, true);
+        if (response.status === 400) {
+          const retryErr = await response.text().catch(() => '');
+          if (/response_format|json_object|json mode/i.test(retryErr)) {
+            response = await send(activeModel, false);
+          } else {
+            throw new Error(`LLM API HTTP 400 (${activeModel}): ${retryErr.slice(0, 180)}`);
+          }
+        }
+      } else {
+        throw new Error(
+          `LLM API HTTP ${response.status}: ${errText.slice(0, 180) || 'Requested model not available.'}`
+        );
+      }
+    } else {
+      throw new Error(
+        `LLM API HTTP ${response.status}: ${errText.slice(0, 180) || 'Request rejected by provider.'}`
+      );
+    }
   }
+
+  if (!response.ok) {
+    const errText = await response.text().catch(() => '');
+    throw new Error(
+      `LLM API HTTP ${response.status}${errText ? `: ${errText.slice(0, 180)}` : ''}`
+    );
+  }
+
   const data = (await response.json()) as {
     choices?: Array<{ message?: { content?: string } }>;
   };
   const text = data.choices?.[0]?.message?.content?.trim();
   if (!text) throw new Error('Empty response returned by LLM provider.');
-  return text;
+  return { text, modelUsed: activeModel };
 }
 
 function buildPrompt(params: {
@@ -277,7 +373,7 @@ export async function runLLMAutoAnalysis(params: {
   if (groq) {
     const model = process.env.GROQ_MODEL || 'llama-3.3-70b-versatile';
     try {
-      const text = await callOpenAICompatibleJSON({
+      const { text, modelUsed } = await callOpenAICompatibleJSON({
         url: 'https://api.groq.com/openai/v1/chat/completions',
         apiKey: process.env.GROQ_API_KEY!,
         model,
@@ -285,7 +381,7 @@ export async function runLLMAutoAnalysis(params: {
         prompt,
       });
       const rawJson = extractJsonObject(text);
-      return sanitizeLLMOutput(rawJson, params.spotPrice, params.technical, 'groq', model);
+      return sanitizeLLMOutput(rawJson, params.spotPrice, params.technical, 'groq', modelUsed);
     } catch (err) {
       lastError = err;
       log('error', 'groq_analysis_failed', {
@@ -298,7 +394,7 @@ export async function runLLMAutoAnalysis(params: {
   if (openrouter) {
     const model = process.env.OPENROUTER_MODEL || 'meta-llama/llama-3.3-70b-instruct:free';
     try {
-      const text = await callOpenAICompatibleJSON({
+      const { text, modelUsed } = await callOpenAICompatibleJSON({
         url: 'https://openrouter.ai/api/v1/chat/completions',
         apiKey: process.env.OPENROUTER_API_KEY!,
         model,
@@ -310,7 +406,7 @@ export async function runLLMAutoAnalysis(params: {
         },
       });
       const rawJson = extractJsonObject(text);
-      return sanitizeLLMOutput(rawJson, params.spotPrice, params.technical, 'openrouter', model);
+      return sanitizeLLMOutput(rawJson, params.spotPrice, params.technical, 'openrouter', modelUsed);
     } catch (err) {
       lastError = err;
       log('error', 'openrouter_analysis_failed', {
