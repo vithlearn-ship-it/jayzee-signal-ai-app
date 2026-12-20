@@ -1,5 +1,6 @@
 import { ArrowRight } from 'lucide-react';
 import type { SymbolPair, TickerSnapshot } from '../lib/types.ts';
+import { MarketScene3D } from './MarketScene3D.tsx';
 import type { PageId } from './TopBar.tsx';
 
 function formatTicker(ticker?: TickerSnapshot): string {
@@ -38,36 +39,50 @@ export function LandingPage({
         <div className="absolute inset-0 bg-gradient-to-r from-[#090B0E] via-[#090B0E]/88 to-[#090B0E]/45" />
         <div className="absolute inset-0 bg-gradient-to-t from-[#090B0E] via-transparent to-transparent" />
 
-        <div className="relative mx-auto max-w-[1440px] px-4 sm:px-6 lg:px-8 py-20 lg:py-28">
-          <div className="max-w-2xl space-y-6">
-            <p className="text-xs font-medium tracking-wide text-amber-400">
-              Quantitative Signal Intelligence · XAUUSD &amp; BTCUSD
-            </p>
-            <h1 className="font-display text-4xl sm:text-5xl lg:text-[56px] font-bold leading-[1.08] tracking-tight text-white">
-              One disciplined signal from five live market modules.
-            </h1>
-            <p className="text-base sm:text-lg text-slate-300 leading-relaxed max-w-xl">
-              JayZee Signal AI merges technical market structure, order-book liquidity heatmaps,
-              volume footprints, macro news sentiment, and schema-validated AI analysis into
-              risk-managed BUY, SELL, or NO TRADE setups.
-            </p>
+        <div className="relative mx-auto max-w-[1440px] px-4 sm:px-6 lg:px-8 py-16 lg:py-24">
+          <div className="grid gap-10 lg:grid-cols-[1.15fr_1fr] items-center">
+            <div className="max-w-2xl space-y-6">
+              <p className="text-xs font-medium tracking-wide text-amber-400">
+                Quantitative Signal Intelligence · XAUUSD &amp; BTCUSD
+              </p>
+              <h1 className="font-display text-4xl sm:text-5xl lg:text-[54px] font-bold leading-[1.08] tracking-tight text-white">
+                One disciplined signal from live market intelligence.
+              </h1>
+              <p className="text-base sm:text-lg text-slate-300 leading-relaxed max-w-xl">
+                JayZee Signal AI combines technical market structure, interactive 3D order-book
+                liquidity depth, volume footprints, macro news sentiment, and five specialized AI
+                desk modules into risk-managed BUY, SELL, or NO TRADE setups.
+              </p>
 
-            <div className="flex flex-wrap items-center gap-3 pt-2">
-              <button
-                type="button"
-                onClick={() => openDesk('XAUUSD')}
-                className="inline-flex items-center gap-2 rounded-lg bg-amber-400 px-6 py-3 text-sm font-semibold text-neutral-950 transition-colors hover:bg-amber-300 cursor-pointer whitespace-nowrap"
-              >
-                Open Live Trading Desk
-                <ArrowRight className="h-4 w-4" />
-              </button>
-              <button
-                type="button"
-                onClick={() => onNavigate('performance')}
-                className="inline-flex items-center gap-2 rounded-lg border border-white/15 bg-white/[0.03] px-5 py-3 text-sm font-medium text-white transition-colors hover:bg-white/[0.08] cursor-pointer whitespace-nowrap"
-              >
-                View Tracked Outcomes
-              </button>
+              <div className="flex flex-wrap items-center gap-3 pt-2">
+                <button
+                  type="button"
+                  onClick={() => openDesk('XAUUSD')}
+                  className="inline-flex items-center gap-2 rounded-lg bg-amber-400 px-6 py-3 text-sm font-semibold text-neutral-950 transition-colors hover:bg-amber-300 cursor-pointer whitespace-nowrap"
+                >
+                  Open Live Trading Desk
+                  <ArrowRight className="h-4 w-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onNavigate('ai');
+                    window.scrollTo({ top: 0, behavior: 'smooth' });
+                  }}
+                  className="inline-flex items-center gap-2 rounded-lg border border-white/15 bg-white/[0.03] px-5 py-3 text-sm font-medium text-white transition-colors hover:bg-white/[0.08] cursor-pointer whitespace-nowrap"
+                >
+                  Open 5 AI Modules
+                </button>
+              </div>
+            </div>
+
+            {/* Interactive 3D XAUUSD & BTCUSD Sculpture */}
+            <div className="w-full">
+              <MarketScene3D
+                mode="hero"
+                symbol="XAUUSD"
+                className="h-[340px] sm:h-[400px] lg:h-[430px] w-full"
+              />
             </div>
           </div>
 

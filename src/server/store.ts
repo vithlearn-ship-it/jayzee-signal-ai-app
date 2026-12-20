@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import type { ModuleWeightConfig, StoredSignal } from '../lib/types.ts';
+import type { ModuleWeightConfig, StoredSignal, TradeJournalEntry } from '../lib/types.ts';
 import { DEFAULT_WEIGHTS } from '../lib/engine.ts';
 import { log } from './logger.ts';
 
@@ -8,6 +8,7 @@ interface PersistedData {
   signals: StoredSignal[];
   weights: ModuleWeightConfig;
   lastCandleRun: Record<string, number>;
+  journal: TradeJournalEntry[];
 }
 
 const DATA_DIR = path.resolve(process.cwd(), 'data');
@@ -26,6 +27,7 @@ function readDisk(): PersistedData {
       signals: [],
       weights: { ...DEFAULT_WEIGHTS },
       lastCandleRun: {},
+      journal: [],
     };
   }
   try {
@@ -35,6 +37,7 @@ function readDisk(): PersistedData {
       signals: Array.isArray(parsed.signals) ? parsed.signals : [],
       weights: parsed.weights ? { ...DEFAULT_WEIGHTS, ...parsed.weights } : { ...DEFAULT_WEIGHTS },
       lastCandleRun: parsed.lastCandleRun && typeof parsed.lastCandleRun === 'object' ? parsed.lastCandleRun : {},
+      journal: Array.isArray(parsed.journal) ? parsed.journal : [],
     };
   } catch (err) {
     log('error', 'store_read_failed', { error: err instanceof Error ? err.message : String(err) });
@@ -42,6 +45,7 @@ function readDisk(): PersistedData {
       signals: [],
       weights: { ...DEFAULT_WEIGHTS },
       lastCandleRun: {},
+      journal: [],
     };
   }
 }
@@ -119,4 +123,27 @@ export function getLastCandleRun(key: string): number {
 export function setLastCandleRun(key: string, ts: number): void {
   state.lastCandleRun[key] = ts;
   persist();
+}
+
+export function getJournalEntries(): TradeJournalEntry[] {
+  return [...state.journal].sort((a, b) => b.createdAt - a.createdAt);
+}
+
+export function saveJournalEntry(entry: TradeJournalEntry): TradeJournalEntry {
+  state.journal.unshift(entry);
+  if (state.journal.length > 200) {
+    state.journal = state.journal.slice(0, 200);
+  }
+  persist();
+  return entry;
+}
+
+export function deleteJournalEntry(id: string): boolean {
+  const before = state.journal.length;
+  state.journal = state.journal.filter((j) => j.id !== id);
+  if (state.journal.length !== before) {
+    persist();
+    return true;
+  }
+  return false;
 }

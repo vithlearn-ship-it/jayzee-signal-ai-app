@@ -5,6 +5,7 @@ import { BrandMark } from './BrandMark.tsx';
 export type PageId =
   | 'landing'
   | 'dashboard'
+  | 'ai'
   | 'performance'
   | 'news'
   | 'risk'
@@ -12,10 +13,10 @@ export type PageId =
 
 const NAV_ITEMS: Array<{ id: PageId; label: string }> = [
   { id: 'dashboard', label: 'Dashboard' },
+  { id: 'ai', label: 'AI Suite' },
   { id: 'performance', label: 'Performance' },
   { id: 'news', label: 'News' },
   { id: 'risk', label: 'Risk Calc' },
-  { id: 'about', label: 'About' },
 ];
 
 export function TopBar({

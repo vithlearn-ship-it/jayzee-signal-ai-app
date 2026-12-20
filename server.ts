@@ -13,14 +13,22 @@ import {
   UpdateSignalOutcomeSchema,
   WeightsSchema,
 } from './src/lib/validation.ts';
+import {
+  AIModuleRequestSchema,
+  JournalEntryInputSchema,
+  runSpecializedAIModule,
+} from './src/server/ai-modules.ts';
 import { getLLMConfigStatus, runLLMAutoAnalysis } from './src/server/llm.ts';
 import { log } from './src/server/logger.ts';
 import { fetchNewsReport } from './src/server/news.ts';
 import {
+  deleteJournalEntry,
   deleteSignal,
+  getJournalEntries,
   getSignalById,
   getSignals,
   getWeights,
+  saveJournalEntry,
   setWeights,
   updateSignal,
 } from './src/server/store.ts';
@@ -172,6 +180,65 @@ async function bootstrap() {
         error: err instanceof Error ? err.message : 'AI analysis request failed.',
       });
     }
+  });
+
+  // LLM configuration status for AI Suite
+  app.get('/api/ai/status', (_req, res) => {
+    res.json(getLLMConfigStatus());
+  });
+
+  // Specialized 5-module AI runner (Market Analyst, Order Flow, News Sentiment, Liquidity, Trade Journal)
+  app.post('/api/ai/module', async (req, res) => {
+    try {
+      const parsed = AIModuleRequestSchema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({ error: 'Invalid AI module request payload.', details: parsed.error.flatten() });
+        return;
+      }
+      const { module, symbol, timeframe, journalNote } = parsed.data;
+      const snapshot = await buildMarketSnapshot(symbol, timeframe);
+      const result = await runSpecializedAIModule({
+        module,
+        snapshot,
+        signals: getSignals(),
+        journalEntries: getJournalEntries(),
+        journalNote,
+      });
+      res.json(result);
+    } catch (err) {
+      log('error', 'api_ai_module_failed', { error: err instanceof Error ? err.message : String(err) });
+      res.status(502).json({
+        error: err instanceof Error ? err.message : 'AI module request failed.',
+      });
+    }
+  });
+
+  // Trade Journal CRUD endpoints
+  app.get('/api/journal', (_req, res) => {
+    res.json({ entries: getJournalEntries() });
+  });
+
+  app.post('/api/journal', (req, res) => {
+    const parsed = JournalEntryInputSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Invalid journal entry payload.', details: parsed.error.flatten() });
+      return;
+    }
+    const entry = saveJournalEntry({
+      id: globalThis.crypto.randomUUID(),
+      createdAt: Date.now(),
+      ...parsed.data,
+    });
+    res.status(201).json({ entry });
+  });
+
+  app.delete('/api/journal/:id', (req, res) => {
+    const removed = deleteJournalEntry(req.params.id);
+    if (!removed) {
+      res.status(404).json({ error: 'Journal entry not found.' });
+      return;
+    }
+    res.json({ deleted: true });
   });
 
   // Signal history & filters

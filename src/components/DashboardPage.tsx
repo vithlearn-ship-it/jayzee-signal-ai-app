@@ -1,6 +1,16 @@
-import { AlertTriangle, RefreshCw, SlidersHorizontal } from 'lucide-react';
+import {
+  Activity,
+  AlertTriangle,
+  BookOpen,
+  BrainCircuit,
+  Droplets,
+  Newspaper,
+  RefreshCw,
+  SlidersHorizontal,
+} from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type {
+  AIModuleKind,
   LLMAnalysis,
   MarketSnapshotResponse,
   ModuleWeightConfig,
@@ -13,6 +23,7 @@ import { FootprintPanel } from './FootprintPanel.tsx';
 import { HeatmapPanel } from './HeatmapPanel.tsx';
 import { LiveSignalCard } from './LiveSignalCard.tsx';
 import { MarketAnalysisPanel } from './MarketAnalysisPanel.tsx';
+import { MarketScene3D } from './MarketScene3D.tsx';
 import { NewsPanel } from './NewsPanel.tsx';
 import { RiskCalculator, type RiskPreset } from './RiskCalculator.tsx';
 import { TechnicalPanel } from './TechnicalPanel.tsx';
@@ -31,12 +42,14 @@ export function DashboardPage({
   liveTickers,
   sseConnected,
   onOpenPerformance,
+  onOpenAIModule,
 }: {
   symbol: SymbolPair;
   onSymbolChange: (sym: SymbolPair) => void;
   liveTickers: Partial<Record<SymbolPair, TickerSnapshot>>;
   sseConnected: boolean;
   onOpenPerformance: () => void;
+  onOpenAIModule?: (mod: AIModuleKind) => void;
 }) {
   const [timeframe, setTimeframe] = useState<Timeframe>('H1');
   const [snapshot, setSnapshot] = useState<MarketSnapshotResponse | null>(null);
@@ -405,6 +418,69 @@ export function DashboardPage({
             <HeatmapPanel report={snapshot.heatmap} symbol={symbol} />
             <FootprintPanel report={snapshot.footprint} symbol={symbol} />
           </div>
+
+          {/* Interactive 3D Liquidity Depth Terrain & 5 AI Modules Launch Strip */}
+          <section className="grid gap-6 xl:grid-cols-[1.55fr_1fr] items-stretch">
+            <div className="flex flex-col space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <h3 className="font-display text-sm font-semibold text-white">
+                    Live 3D Order-Book &amp; Footprint Depth ({symbol})
+                  </h3>
+                  <p className="text-xs text-slate-400">
+                    Green columns = bid liquidity · Red = ask walls · Front row = footprint delta · Gold beam = spot price
+                  </p>
+                </div>
+              </div>
+              <MarketScene3D
+                mode="liquidity"
+                symbol={symbol}
+                heatmap={snapshot.heatmap}
+                footprint={snapshot.footprint}
+                spotPrice={snapshot.ticker.price}
+                className="h-[360px] lg:h-[400px] w-full"
+              />
+            </div>
+
+            <div className="flex flex-col justify-between rounded-xl border border-white/[0.08] bg-[#11151B] p-5">
+              <div className="space-y-1">
+                <h3 className="font-display text-base font-semibold text-white">
+                  AI Intelligence Suite
+                </h3>
+                <p className="text-xs text-slate-400">
+                  Launch any specialized AI module grounded in this live {symbol} {timeframe} snapshot.
+                </p>
+              </div>
+
+              <div className="mt-4 divide-y divide-white/[0.06] border-y border-white/[0.06]">
+                {(
+                  [
+                    { id: 'market_analyst', label: 'AI Market Analyst', desc: 'Regime & trigger synthesis', icon: BrainCircuit, color: 'text-amber-400' },
+                    { id: 'order_flow', label: 'Order Flow AI', desc: 'Delta, CVD & absorption', icon: Activity, color: 'text-emerald-400' },
+                    { id: 'news_sentiment', label: 'News Sentiment AI', desc: 'Fed/CPI/NFP macro risk', icon: Newspaper, color: 'text-sky-400' },
+                    { id: 'liquidity', label: 'Liquidity AI', desc: 'Walls & stop-sweep magnets', icon: Droplets, color: 'text-orange-400' },
+                    { id: 'trade_journal', label: 'AI Trade Journal', desc: 'Log trades & AI coaching', icon: BookOpen, color: 'text-violet-400' },
+                  ] as const
+                ).map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => onOpenAIModule?.(item.id)}
+                    className="flex w-full items-center justify-between gap-3 py-3 text-left transition-colors hover:bg-white/[0.03] px-2 rounded-lg cursor-pointer"
+                  >
+                    <div className="flex items-center gap-3">
+                      <item.icon className={`h-4 w-4 ${item.color} shrink-0`} />
+                      <div>
+                        <div className="text-sm font-medium text-white">{item.label}</div>
+                        <div className="text-xs text-slate-400">{item.desc}</div>
+                      </div>
+                    </div>
+                    <span className="text-xs font-medium text-amber-400">Open</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          </section>
 
           {/* Risk Calculator + News Sentiment */}
           <div className="grid gap-6 xl:grid-cols-[1.3fr_1fr]" ref={riskSectionRef}>

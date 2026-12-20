@@ -356,3 +356,41 @@ export interface PerformanceStats {
     netR: number;
   }>;
 }
+
+export type AIModuleKind =
+  | 'market_analyst'
+  | 'order_flow'
+  | 'news_sentiment'
+  | 'liquidity'
+  | 'trade_journal';
+
+export interface AIModuleResult {
+  module: AIModuleKind;
+  title: string;
+  provider: 'anthropic' | 'gemini';
+  model: string;
+  symbol: SymbolPair;
+  timeframe: Timeframe;
+  stance: 'BULLISH' | 'BEARISH' | 'NEUTRAL' | 'CAUTION';
+  score: number; // -100 to +100
+  confidence: number; // 0 to 100
+  headline: string;
+  summary: string;
+  metrics: Array<{ label: string; value: string }>;
+  findings: string[];
+  actionPlan: string[];
+  riskWarnings: string[];
+  generatedAt: number;
+}
+
+export interface TradeJournalEntry {
+  id: string;
+  createdAt: number;
+  symbol: SymbolPair;
+  timeframe: Timeframe;
+  direction: 'BUY' | 'SELL' | 'OBSERVATION';
+  outcome: 'WIN' | 'LOSS' | 'BREAKEVEN' | 'OPEN';
+  note: string;
+  aiFeedback?: string;
+}
+

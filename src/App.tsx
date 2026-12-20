@@ -5,6 +5,7 @@
 
 import { useEffect, useState } from 'react';
 import { AboutPage } from './components/AboutPage.tsx';
+import { AISuitePage } from './components/AISuitePage.tsx';
 import { DashboardPage } from './components/DashboardPage.tsx';
 import { Footer } from './components/Footer.tsx';
 import { LandingPage } from './components/LandingPage.tsx';
@@ -12,7 +13,7 @@ import { NewsPanel } from './components/NewsPanel.tsx';
 import { PerformancePage } from './components/PerformancePage.tsx';
 import { RiskCalculator } from './components/RiskCalculator.tsx';
 import { TopBar, type PageId } from './components/TopBar.tsx';
-import type { NewsReport, SymbolPair, TickerSnapshot } from './lib/types.ts';
+import type { AIModuleKind, NewsReport, SymbolPair, TickerSnapshot } from './lib/types.ts';
 
 function NewsPage() {
   const [report, setReport] = useState<NewsReport | null>(null);
@@ -68,8 +69,15 @@ function RiskPage({ defaultSymbol }: { defaultSymbol: SymbolPair }) {
 export default function App() {
   const [activePage, setActivePage] = useState<PageId>('landing');
   const [symbol, setSymbol] = useState<SymbolPair>('XAUUSD');
+  const [selectedAIModule, setSelectedAIModule] = useState<AIModuleKind>('market_analyst');
   const [liveTickers, setLiveTickers] = useState<Partial<Record<SymbolPair, TickerSnapshot>>>({});
   const [sseConnected, setSseConnected] = useState(false);
+
+  const openAIModule = (mod: AIModuleKind) => {
+    setSelectedAIModule(mod);
+    setActivePage('ai');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
 
   useEffect(() => {
     const es = new EventSource('/api/stream');
@@ -116,6 +124,14 @@ export default function App() {
             liveTickers={liveTickers}
             sseConnected={sseConnected}
             onOpenPerformance={() => setActivePage('performance')}
+            onOpenAIModule={openAIModule}
+          />
+        )}
+        {activePage === 'ai' && (
+          <AISuitePage
+            symbol={symbol}
+            onSymbolChange={setSymbol}
+            initialModule={selectedAIModule}
           />
         )}
         {activePage === 'performance' && (
