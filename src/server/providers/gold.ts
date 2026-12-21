@@ -50,43 +50,109 @@ class TwelveDataGoldProvider implements MarketDataProvider {
   readonly symbol = 'XAUUSD' as const;
   readonly isProxy = false;
   private readonly cache = new TTLCache();
+  private readonly tickerTtlMs = Number(process.env.TWELVE_DATA_TICKER_TTL_MS ?? 120_000) || 120_000;
+  private readonly candleTtlMs = Number(process.env.TWELVE_DATA_CANDLE_TTL_MS ?? 300_000) || 300_000;
+  private tickerInFlight: Promise<TickerSnapshot> | null = null;
+  private readonly candlesInFlight = new Map<Timeframe, Promise<Candle[]>>();
+  private cooldownUntil = 0;
 
   constructor(private readonly apiKey: string) {}
+
+  private isRateLimitMsg(msg: string): boolean {
+    return /api credits|rate limit|run out of|per minute|daily limit|429/i.test(msg);
+  }
 
   async getTicker(): Promise<TickerSnapshot> {
     const cached = this.cache.get<TickerSnapshot>('ticker');
     if (cached?.fresh) return cached.value;
 
-    const url = `https://api.twelvedata.com/quote?symbol=XAU/USD&apikey=${encodeURIComponent(this.apiKey)}`;
-    const res = await fetchWithRetry(url, {}, { timeoutMs: 6000, retries: 1 });
-    if (!res.ok) throw new Error(`Twelve Data quote HTTP ${res.status}`);
-    const data = (await res.json()) as {
-      close?: string;
-      percent_change?: string;
-      high?: string;
-      low?: string;
-      volume?: string;
-      status?: string;
-    };
-    if (data.status === 'error' || !data.close) {
-      throw new Error('Twelve Data returned error or empty quote');
+    // While in rate-limit cooldown, keep serving the last real Twelve Data quote instead of flapping to PAXG
+    if (Date.now() < this.cooldownUntil && cached) {
+      return {
+        ...cached.value,
+        delayed: Date.now() - cached.updatedAt > 5 * 60_000,
+        status: Date.now() - cached.updatedAt > 5 * 60_000 ? 'DELAYED' : 'LIVE',
+      };
     }
 
-    const snap: TickerSnapshot = {
-      symbol: 'XAUUSD',
-      price: Number(data.close),
-      change24hPct: Number(data.percent_change ?? 0),
-      high24h: Number(data.high ?? data.close),
-      low24h: Number(data.low ?? data.close),
-      volume24h: Number(data.volume ?? 0),
-      source: this.name,
-      isProxy: false,
-      delayed: false,
-      status: 'LIVE',
-      lastUpdated: Date.now(),
-    };
-    this.cache.set('ticker', snap, 15000);
-    return snap;
+    if (this.tickerInFlight) return this.tickerInFlight;
+
+    this.tickerInFlight = (async () => {
+      try {
+        const url = `https://api.twelvedata.com/quote?symbol=XAU/USD&apikey=${encodeURIComponent(this.apiKey)}`;
+        // retries: 0 avoids burning double quota credits on 429/rate-limit errors
+        const res = await fetchWithRetry(url, {}, { timeoutMs: 6500, retries: 0 });
+        if (res.status === 429) {
+          this.cooldownUntil = Date.now() + 90_000;
+          if (cached) {
+            return {
+              ...cached.value,
+              delayed: Date.now() - cached.updatedAt > 5 * 60_000,
+              status: Date.now() - cached.updatedAt > 5 * 60_000 ? 'DELAYED' : 'LIVE',
+            };
+          }
+          throw new Error('Twelve Data quote HTTP 429 (rate limit)');
+        }
+        if (!res.ok) throw new Error(`Twelve Data quote HTTP ${res.status}`);
+
+        const data = (await res.json()) as {
+          close?: string;
+          percent_change?: string;
+          high?: string;
+          low?: string;
+          volume?: string;
+          status?: string;
+          message?: string;
+          code?: number;
+        };
+        if (data.status === 'error' || !data.close) {
+          const msg = data.message || 'Twelve Data returned error or empty quote';
+          if (data.code === 429 || this.isRateLimitMsg(msg)) {
+            this.cooldownUntil = Date.now() + 90_000;
+            if (cached) {
+              log('warn', 'twelvedata_cooldown_hold', { message: msg });
+              return {
+                ...cached.value,
+                delayed: Date.now() - cached.updatedAt > 5 * 60_000,
+                status: Date.now() - cached.updatedAt > 5 * 60_000 ? 'DELAYED' : 'LIVE',
+              };
+            }
+          }
+          throw new Error(msg);
+        }
+
+        const snap: TickerSnapshot = {
+          symbol: 'XAUUSD',
+          price: Number(data.close),
+          change24hPct: Number(data.percent_change ?? 0),
+          high24h: Number(data.high ?? data.close),
+          low24h: Number(data.low ?? data.close),
+          volume24h: Number(data.volume ?? 0),
+          source: this.name,
+          isProxy: false,
+          delayed: false,
+          status: 'LIVE',
+          lastUpdated: Date.now(),
+        };
+        this.cooldownUntil = 0;
+        this.cache.set('ticker', snap, this.tickerTtlMs);
+        return snap;
+      } catch (err) {
+        // Hold last Twelve Data price up to 20 minutes on brief hiccups before falling back to PAXG
+        if (cached && Date.now() - cached.updatedAt < 20 * 60_000) {
+          return {
+            ...cached.value,
+            delayed: Date.now() - cached.updatedAt > 5 * 60_000,
+            status: Date.now() - cached.updatedAt > 5 * 60_000 ? 'DELAYED' : 'LIVE',
+          };
+        }
+        throw err;
+      } finally {
+        this.tickerInFlight = null;
+      }
+    })();
+
+    return this.tickerInFlight;
   }
 
   async getCandles(timeframe: Timeframe, limit = 160): Promise<Candle[]> {
@@ -94,35 +160,66 @@ class TwelveDataGoldProvider implements MarketDataProvider {
     const cached = this.cache.get<Candle[]>(key);
     if (cached?.fresh) return cached.value;
 
-    const url = `https://api.twelvedata.com/time_series?symbol=XAU/USD&interval=${TWELVE_DATA_TF[timeframe]}&outputsize=${Math.min(limit, 250)}&apikey=${encodeURIComponent(this.apiKey)}`;
-    const res = await fetchWithRetry(url, {}, { timeoutMs: 7000, retries: 1 });
-    if (!res.ok) throw new Error(`Twelve Data series HTTP ${res.status}`);
-    const data = (await res.json()) as {
-      values?: Array<{
-        datetime: string;
-        open: string;
-        high: string;
-        low: string;
-        close: string;
-        volume?: string;
-      }>;
-    };
-    if (!Array.isArray(data.values) || data.values.length === 0) {
-      throw new Error('Twelve Data empty candle series');
+    if (Date.now() < this.cooldownUntil && cached) {
+      return cached.value;
     }
-    const candles: Candle[] = data.values
-      .map((v) => ({
-        time: Date.parse(v.datetime.replace(' ', 'T') + 'Z'),
-        open: Number(v.open),
-        high: Number(v.high),
-        low: Number(v.low),
-        close: Number(v.close),
-        volume: Number(v.volume ?? 1),
-      }))
-      .sort((a, b) => a.time - b.time);
 
-    this.cache.set(key, candles, 60000);
-    return candles;
+    const existing = this.candlesInFlight.get(timeframe);
+    if (existing) return existing;
+
+    const req = (async () => {
+      try {
+        const url = `https://api.twelvedata.com/time_series?symbol=XAU/USD&interval=${TWELVE_DATA_TF[timeframe]}&outputsize=${Math.min(limit, 250)}&apikey=${encodeURIComponent(this.apiKey)}`;
+        const res = await fetchWithRetry(url, {}, { timeoutMs: 7500, retries: 0 });
+        if (res.status === 429) {
+          this.cooldownUntil = Date.now() + 90_000;
+          if (cached) return cached.value;
+          throw new Error('Twelve Data series HTTP 429 (rate limit)');
+        }
+        if (!res.ok) throw new Error(`Twelve Data series HTTP ${res.status}`);
+
+        const data = (await res.json()) as {
+          status?: string;
+          message?: string;
+          code?: number;
+          values?: Array<{
+            datetime: string;
+            open: string;
+            high: string;
+            low: string;
+            close: string;
+            volume?: string;
+          }>;
+        };
+        if (data.status === 'error' || !Array.isArray(data.values) || data.values.length === 0) {
+          const msg = data.message || 'Twelve Data empty candle series';
+          if (data.code === 429 || this.isRateLimitMsg(msg)) {
+            this.cooldownUntil = Date.now() + 90_000;
+          }
+          if (cached) return cached.value;
+          throw new Error(msg);
+        }
+
+        const candles: Candle[] = data.values
+          .map((v) => ({
+            time: Date.parse(v.datetime.replace(' ', 'T') + 'Z'),
+            open: Number(v.open),
+            high: Number(v.high),
+            low: Number(v.low),
+            close: Number(v.close),
+            volume: Number(v.volume ?? 1),
+          }))
+          .sort((a, b) => a.time - b.time);
+
+        this.cache.set(key, candles, this.candleTtlMs);
+        return candles;
+      } finally {
+        this.candlesInFlight.delete(timeframe);
+      }
+    })();
+
+    this.candlesInFlight.set(timeframe, req);
+    return req;
   }
 
   async getOrderBook(): Promise<OrderBookSnapshot | null> {
