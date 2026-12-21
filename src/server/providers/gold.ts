@@ -34,6 +34,14 @@ const POLYGON_TF: Record<Timeframe, { mult: number; span: string }> = {
   D1: { mult: 1, span: 'day' },
 };
 
+const ITICK_TF: Record<Timeframe, number> = {
+  M5: 2,
+  M15: 3,
+  H1: 5,
+  H4: 7,
+  D1: 8,
+};
+
 // Real 1:1 physical gold spot token fallback (PAXG tracks 1 troy oz LBMA gold bar)
 const paxgProxy = new BinanceSpotProvider({
   symbol: 'XAUUSD',
@@ -42,8 +50,229 @@ const paxgProxy = new BinanceSpotProvider({
   name: 'Binance PAXG/USDT (Spot Gold Proxy)',
   isProxy: true,
   proxyNote:
-    'Live 1:1 LBMA gold-backed spot proxy (PAXG). Set TWELVE_DATA_API_KEY, POLYGON_API_KEY, or OANDA_API_KEY for direct FX broker XAUUSD feed.',
+    'Live 1:1 LBMA gold-backed spot proxy (PAXG). Set ITICK_API_KEY, TWELVE_DATA_API_KEY, POLYGON_API_KEY, or OANDA_API_KEY for direct FX broker XAUUSD feed.',
 });
+
+class ITickGoldProvider implements MarketDataProvider {
+  readonly name = 'iTick (XAU/USD)';
+  readonly symbol = 'XAUUSD' as const;
+  readonly isProxy = false;
+  private readonly cache = new TTLCache();
+  private readonly tickerTtlMs = Number(process.env.ITICK_TICKER_TTL_MS ?? 45_000) || 45_000;
+  private readonly candleTtlMs = Number(process.env.ITICK_CANDLE_TTL_MS ?? 180_000) || 180_000;
+  private tickerInFlight: Promise<TickerSnapshot> | null = null;
+  private readonly candlesInFlight = new Map<Timeframe, Promise<Candle[]>>();
+  private cooldownUntil = 0;
+
+  constructor(
+    private readonly apiKey: string,
+    private readonly baseUrl: string
+  ) {}
+
+  private get headers(): Record<string, string> {
+    return {
+      accept: 'application/json',
+      token: this.apiKey,
+    };
+  }
+
+  private isRateLimitMsg(msg: string): boolean {
+    return /rate limit|too many|limit|quota|frequent|429/i.test(msg);
+  }
+
+  async getTicker(): Promise<TickerSnapshot> {
+    const cached = this.cache.get<TickerSnapshot>('ticker');
+    if (cached?.fresh) return cached.value;
+
+    if (Date.now() < this.cooldownUntil && cached) {
+      return {
+        ...cached.value,
+        delayed: Date.now() - cached.updatedAt > 5 * 60_000,
+        status: Date.now() - cached.updatedAt > 5 * 60_000 ? 'DELAYED' : 'LIVE',
+      };
+    }
+
+    if (this.tickerInFlight) return this.tickerInFlight;
+
+    this.tickerInFlight = (async () => {
+      try {
+        const url = `${this.baseUrl}/forex/quote?region=GB&code=XAUUSD`;
+        const res = await fetchWithRetry(url, { headers: this.headers }, { timeoutMs: 6500, retries: 0 });
+        if (res.status === 429) {
+          this.cooldownUntil = Date.now() + 60_000;
+          if (cached) {
+            return {
+              ...cached.value,
+              delayed: Date.now() - cached.updatedAt > 5 * 60_000,
+              status: Date.now() - cached.updatedAt > 5 * 60_000 ? 'DELAYED' : 'LIVE',
+            };
+          }
+          throw new Error('iTick quote HTTP 429 (rate limit)');
+        }
+        if (!res.ok) throw new Error(`iTick quote HTTP ${res.status}`);
+
+        const body = (await res.json()) as {
+          code?: number;
+          msg?: string | null;
+          data?: {
+            ld?: number | string;
+            o?: number | string;
+            h?: number | string;
+            l?: number | string;
+            v?: number | string;
+            chp?: number | string;
+            t?: number;
+          } | Array<{
+            s?: string;
+            ld?: number | string;
+            o?: number | string;
+            h?: number | string;
+            l?: number | string;
+            v?: number | string;
+            chp?: number | string;
+            t?: number;
+          }>;
+        };
+
+        if (body.code !== undefined && body.code !== 0) {
+          const msg = body.msg || `iTick error code ${body.code}`;
+          if (this.isRateLimitMsg(msg)) {
+            this.cooldownUntil = Date.now() + 60_000;
+            if (cached) {
+              return {
+                ...cached.value,
+                delayed: Date.now() - cached.updatedAt > 5 * 60_000,
+                status: Date.now() - cached.updatedAt > 5 * 60_000 ? 'DELAYED' : 'LIVE',
+              };
+            }
+          }
+          throw new Error(msg);
+        }
+
+        const q = Array.isArray(body.data) ? body.data[0] : body.data;
+        const price = Number(q?.ld ?? 0);
+        if (!q || !Number.isFinite(price) || price <= 0) {
+          throw new Error('iTick returned empty XAUUSD quote');
+        }
+
+        const snap: TickerSnapshot = {
+          symbol: 'XAUUSD',
+          price,
+          change24hPct: Number(q.chp ?? 0),
+          high24h: Number(q.h ?? price),
+          low24h: Number(q.l ?? price),
+          volume24h: Number(q.v ?? 0),
+          source: this.name,
+          isProxy: false,
+          delayed: false,
+          status: 'LIVE',
+          lastUpdated: Date.now(),
+        };
+        this.cooldownUntil = 0;
+        this.cache.set('ticker', snap, this.tickerTtlMs);
+        return snap;
+      } catch (err) {
+        if (cached && Date.now() - cached.updatedAt < 15 * 60_000) {
+          return {
+            ...cached.value,
+            delayed: Date.now() - cached.updatedAt > 5 * 60_000,
+            status: Date.now() - cached.updatedAt > 5 * 60_000 ? 'DELAYED' : 'LIVE',
+          };
+        }
+        throw err;
+      } finally {
+        this.tickerInFlight = null;
+      }
+    })();
+
+    return this.tickerInFlight;
+  }
+
+  async getCandles(timeframe: Timeframe, limit = 160): Promise<Candle[]> {
+    const key = `candles:${timeframe}`;
+    const cached = this.cache.get<Candle[]>(key);
+    if (cached?.fresh) return cached.value;
+
+    if (Date.now() < this.cooldownUntil && cached) {
+      return cached.value;
+    }
+
+    const existing = this.candlesInFlight.get(timeframe);
+    if (existing) return existing;
+
+    const req = (async () => {
+      try {
+        const kType = ITICK_TF[timeframe];
+        const count = Math.min(limit, 250);
+        const url = `${this.baseUrl}/forex/kline?region=GB&code=XAUUSD&kType=${kType}&limit=${count}`;
+        const res = await fetchWithRetry(url, { headers: this.headers }, { timeoutMs: 7500, retries: 0 });
+        if (res.status === 429) {
+          this.cooldownUntil = Date.now() + 60_000;
+          if (cached) return cached.value;
+          throw new Error('iTick kline HTTP 429 (rate limit)');
+        }
+        if (!res.ok) throw new Error(`iTick kline HTTP ${res.status}`);
+
+        const body = (await res.json()) as {
+          code?: number;
+          msg?: string | null;
+          data?: Array<{
+            t: number;
+            o: number | string;
+            h: number | string;
+            l: number | string;
+            c: number | string;
+            v?: number | string;
+          }>;
+        };
+
+        if (body.code !== undefined && body.code !== 0) {
+          const msg = body.msg || `iTick kline error code ${body.code}`;
+          if (this.isRateLimitMsg(msg)) {
+            this.cooldownUntil = Date.now() + 60_000;
+          }
+          if (cached) return cached.value;
+          throw new Error(msg);
+        }
+
+        const bars = Array.isArray(body.data) ? body.data : [];
+        if (bars.length === 0) {
+          if (cached) return cached.value;
+          throw new Error('iTick returned empty XAUUSD candles');
+        }
+
+        const candles: Candle[] = bars
+          .map((v) => ({
+            time: Number(v.t) < 1e12 ? Number(v.t) * 1000 : Number(v.t),
+            open: Number(v.o),
+            high: Number(v.h),
+            low: Number(v.l),
+            close: Number(v.c),
+            volume: Number(v.v ?? 1) || 1,
+          }))
+          .filter((c) => Number.isFinite(c.time) && Number.isFinite(c.close) && c.close > 0)
+          .sort((a, b) => a.time - b.time);
+
+        this.cache.set(key, candles, this.candleTtlMs);
+        return candles;
+      } finally {
+        this.candlesInFlight.delete(timeframe);
+      }
+    })();
+
+    this.candlesInFlight.set(timeframe, req);
+    return req;
+  }
+
+  async getOrderBook(): Promise<OrderBookSnapshot | null> {
+    // Decentralized FX spot gold has no central order book; fallback to PAXG proxy book
+    return paxgProxy.getOrderBook(40);
+  }
+
+  async getRecentTrades(): Promise<TradeTick[]> {
+    return paxgProxy.getRecentTrades(160);
+  }
+}
 
 class TwelveDataGoldProvider implements MarketDataProvider {
   readonly name = 'Twelve Data (XAU/USD)';
@@ -391,6 +620,20 @@ class ResilientGoldProvider implements MarketDataProvider {
   constructor() {
     const oandaKey = process.env.OANDA_API_KEY?.trim();
     const oandaAccount = process.env.OANDA_ACCOUNT_ID?.trim();
+    const itickFreeKey = process.env['api-free.itick.org']?.trim();
+    const itickProdKey = process.env['api.itick.org']?.trim();
+    const itickKey = (
+      process.env.ITICK_API_KEY ??
+      process.env.ITICK_TOKEN ??
+      itickFreeKey ??
+      itickProdKey
+    )?.trim();
+    const itickBaseUrl = (
+      process.env.ITICK_BASE_URL?.trim() ||
+      (itickProdKey && !itickFreeKey && !process.env.ITICK_API_KEY
+        ? 'https://api.itick.org'
+        : 'https://api-free.itick.org')
+    ).replace(/\/+$/, '');
     const twelveKey = (
       process.env.TWELVE_DATA_API_KEY ?? process.env.TWELVEDATA_API_KEY
     )?.trim();
@@ -398,6 +641,8 @@ class ResilientGoldProvider implements MarketDataProvider {
 
     if (oandaKey && oandaAccount) {
       this.primary = new OandaGoldProvider(oandaKey, oandaAccount);
+    } else if (itickKey) {
+      this.primary = new ITickGoldProvider(itickKey, itickBaseUrl);
     } else if (twelveKey) {
       this.primary = new TwelveDataGoldProvider(twelveKey);
     } else if (polygonKey) {
@@ -425,6 +670,14 @@ class ResilientGoldProvider implements MarketDataProvider {
       isProxy: this.primary.isProxy,
       envConfigured: {
         oanda: Boolean(process.env.OANDA_API_KEY?.trim() && process.env.OANDA_ACCOUNT_ID?.trim()),
+        iTick: Boolean(
+          (
+            process.env.ITICK_API_KEY ??
+            process.env.ITICK_TOKEN ??
+            process.env['api-free.itick.org'] ??
+            process.env['api.itick.org']
+          )?.trim()
+        ),
         twelveData: Boolean(
           (process.env.TWELVE_DATA_API_KEY ?? process.env.TWELVEDATA_API_KEY)?.trim()
         ),
