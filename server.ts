@@ -402,6 +402,18 @@ async function bootstrap() {
           confirmVal: `${cTech.rsi14.toFixed(1)} (${rsiSide(cTech.rsi14)})`,
           matched: rsiSide(pTech.rsi14) !== 'Neutral' && rsiSide(pTech.rsi14) === rsiSide(cTech.rsi14),
         },
+        {
+          label: 'Supertrend (10,3)',
+          primaryVal: pTech.supertrend.direction,
+          confirmVal: cTech.supertrend.direction,
+          matched: pTech.supertrend.direction === cTech.supertrend.direction,
+        },
+        {
+          label: 'VWAP Bias',
+          primaryVal: pTech.vwap.position.replace('_', ' '),
+          confirmVal: cTech.vwap.position.replace('_', ' '),
+          matched: pTech.vwap.position !== 'AT_VWAP' && pTech.vwap.position === cTech.vwap.position,
+        },
       ];
 
       res.json({
@@ -416,6 +428,8 @@ async function bootstrap() {
           trend: pTech.trend,
           emaAlignment: pTech.emaAlignment,
           rsi14: pTech.rsi14,
+          supertrend: pTech.supertrend.direction,
+          vwapPosition: pTech.vwap.position,
           entryPrice: pSig.tradePlan.entryPrice,
           stopLoss: pSig.tradePlan.stopLoss,
           tp1: pSig.tradePlan.tp1,
@@ -429,6 +443,8 @@ async function bootstrap() {
           trend: cTech.trend,
           emaAlignment: cTech.emaAlignment,
           rsi14: cTech.rsi14,
+          supertrend: cTech.supertrend.direction,
+          vwapPosition: cTech.vwap.position,
           entryPrice: cSig.tradePlan.entryPrice,
           stopLoss: cSig.tradePlan.stopLoss,
           tp1: cSig.tradePlan.tp1,

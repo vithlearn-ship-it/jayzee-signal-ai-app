@@ -5,6 +5,8 @@ import {
   calcEMA,
   calcMACD,
   calcRSI,
+  calcSupertrend,
+  calcVWAP,
   runTechnicalConfirmation,
 } from '../src/lib/indicators.ts';
 import { calculateRiskReward } from '../src/lib/risk.ts';
@@ -28,7 +30,7 @@ function makeTrendingCandles(count: number, start = 2500, step = 2): Candle[] {
   });
 }
 
-test('indicators compute expected EMA, RSI, MACD, and ATR values', () => {
+test('indicators compute expected EMA, RSI, MACD, ATR, Supertrend, and VWAP values', () => {
   const candles = makeTrendingCandles(220, 2400, 1.5);
   const closes = candles.map((c) => c.close);
 
@@ -46,9 +48,19 @@ test('indicators compute expected EMA, RSI, MACD, and ATR values', () => {
   const atr = calcATR(candles, 14);
   assert.ok(atr > 0, 'ATR should be positive');
 
+  const st = calcSupertrend(candles, 10, 3, 'XAUUSD');
+  assert.equal(st.direction, 'BULLISH', 'Supertrend should be bullish in strong uptrend');
+  assert.ok(st.value > 0 && st.value < closes[closes.length - 1], 'Bullish Supertrend line must sit below spot');
+
+  const vwap = calcVWAP(candles, 'XAUUSD');
+  assert.ok(vwap.value > 0 && vwap.upperBand1 >= vwap.value && vwap.lowerBand1 <= vwap.value);
+  assert.equal(vwap.position, 'ABOVE', 'Price should trade above VWAP in steady uptrend');
+
   const tech = runTechnicalConfirmation(candles, 'XAUUSD');
   assert.ok(tech.score > 0, `Expected positive technical score, got ${tech.score}`);
   assert.equal(tech.emaAlignment, 'BULLISH');
+  assert.equal(tech.supertrend.direction, 'BULLISH');
+  assert.equal(tech.vwap.position, 'ABOVE');
 });
 
 test('risk-reward calculator computes accurate XAUUSD lots, BTC units, and rule warnings', () => {

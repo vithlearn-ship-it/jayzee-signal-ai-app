@@ -65,6 +65,7 @@ export function buildQuantMarketAnalysis(
 
   const reasoning = [
     `Technical score ${technical.score > 0 ? `+${technical.score}` : technical.score}: RSI(14) ${technical.rsi14.toFixed(1)}, MACD histogram ${technical.macd.histogram.toFixed(2)}, ATR ${fmt(technical.atr14, symbol)} (${technical.atrPct.toFixed(2)}%).`,
+    `Supertrend (10,3) is ${technical.supertrend.direction} at ${fmt(technical.supertrend.value, symbol)}${technical.supertrend.flippedRecently ? ' (fresh flip)' : ''}; price sits ${technical.vwap.position.replace('_', ' ')} VWAP ${fmt(technical.vwap.value, symbol)} (${technical.vwap.deviationPct >= 0 ? '+' : ''}${technical.vwap.deviationPct.toFixed(2)}%).`,
     `Order-book liquidity score ${heatmap.score > 0 ? `+${heatmap.score}` : heatmap.score}: bid/ask imbalance ${heatmap.imbalancePct > 0 ? `+${heatmap.imbalancePct.toFixed(1)}%` : `${heatmap.imbalancePct.toFixed(1)}%`}${heatmap.strongestBidWall ? `, bid wall ${fmt(heatmap.strongestBidWall, symbol)}` : ''}${heatmap.strongestAskWall ? `, ask wall ${fmt(heatmap.strongestAskWall, symbol)}` : ''}.`,
     `Order-flow footprint score ${footprint.score > 0 ? `+${footprint.score}` : footprint.score}: session delta ${footprint.sessionDelta > 0 ? `+${footprint.sessionDelta.toFixed(2)}` : footprint.sessionDelta.toFixed(2)} (${footprint.buyImbalanceCount} buy vs ${footprint.sellImbalanceCount} sell imbalances).`,
     `Macro news score ${news.score > 0 ? `+${news.score}` : news.score}: ${news.items.length} scanned headlines (${news.highImpactActive ? 'high-impact catalyst active' : 'no active high-impact block'}).`,
@@ -135,6 +136,8 @@ export function buildQuantModuleReport(params: {
       summary: `Computed directly from live ${ticker.source} candles. EMA alignment is ${technical.emaAlignment}, RSI(14) stands at ${technical.rsi14.toFixed(1)}, and the combined multi-module engine signals ${latestSignal.direction.replace('_', ' ')} at ${latestSignal.confidence}% confidence.`,
       metrics: [
         { label: 'Spot Price', value: fmt(spot, symbol) },
+        { label: 'Supertrend (10,3)', value: `${technical.supertrend.direction} · ${fmt(technical.supertrend.value, symbol)}` },
+        { label: 'VWAP Bias', value: `${technical.vwap.position.replace('_', ' ')} · ${fmt(technical.vwap.value, symbol)}` },
         { label: 'Trend / EMA', value: `${technical.trend} / ${technical.emaAlignment}` },
         { label: 'RSI (14)', value: technical.rsi14.toFixed(1) },
         { label: 'ATR (14)', value: `${fmt(technical.atr14, symbol)} (${technical.atrPct.toFixed(2)}%)` },
@@ -142,6 +145,8 @@ export function buildQuantModuleReport(params: {
         { label: 'Resistance', value: res ? fmt(res, symbol) : '—' },
       ],
       findings: [
+        `Supertrend (10,3) is ${technical.supertrend.direction} at ${fmt(technical.supertrend.value, symbol)} (${technical.supertrend.distancePct >= 0 ? '+' : ''}${technical.supertrend.distancePct.toFixed(2)}% from spot)${technical.supertrend.flippedRecently ? ' with a fresh trend flip' : ''}.`,
+        `VWAP (${technical.vwap.anchorType === 'SESSION_UTC' ? 'UTC Session' : 'Rolling'}) sits at ${fmt(technical.vwap.value, symbol)} with ±1σ bands ${fmt(technical.vwap.lowerBand1, symbol)}–${fmt(technical.vwap.upperBand1, symbol)}.`,
         `MACD line ${technical.macd.macd.toFixed(2)} vs signal ${technical.macd.signal.toFixed(2)} (histogram ${technical.macd.histogram.toFixed(2)}).`,
         `EMA stack: 20=${fmt(technical.ema.ema20, symbol)}, 50=${fmt(technical.ema.ema50, symbol)}, 200=${fmt(technical.ema.ema200, symbol)}.`,
         technical.structureEvents.length > 0

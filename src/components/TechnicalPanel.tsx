@@ -95,6 +95,92 @@ export function TechnicalPanel({
         </div>
       </div>
 
+      {/* Strategy Filters: Supertrend & VWAP */}
+      {report.supertrend && report.vwap && (
+        <div className="mt-4 grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+          <div
+            className={`rounded-lg border p-3 ${
+              report.supertrend.direction === 'BULLISH'
+                ? 'border-emerald-500/25 bg-emerald-500/[0.05]'
+                : 'border-rose-500/25 bg-rose-500/[0.05]'
+            }`}
+          >
+            <div className="flex items-center justify-between gap-2 text-[11px]">
+              <span className="text-slate-400">
+                Supertrend ({report.supertrend.period}, {report.supertrend.multiplier})
+              </span>
+              {report.supertrend.flippedRecently && (
+                <span className="font-mono text-[10px] font-semibold text-amber-300">
+                  NEW FLIP
+                </span>
+              )}
+            </div>
+            <div className="mt-1 flex items-baseline justify-between gap-2">
+              <span
+                className={`font-display text-sm font-bold ${
+                  report.supertrend.direction === 'BULLISH'
+                    ? 'text-emerald-400'
+                    : 'text-rose-400'
+                }`}
+              >
+                {report.supertrend.direction}
+              </span>
+              <span className="font-mono text-xs font-semibold text-white tabular-nums">
+                {fmt(report.supertrend.value, symbol)}
+              </span>
+            </div>
+            <div className="mt-1 font-mono text-[10px] text-slate-400 tabular-nums">
+              {report.supertrend.distancePct >= 0 ? '+' : ''}
+              {report.supertrend.distancePct.toFixed(2)}% vs trailing line
+            </div>
+          </div>
+
+          <div
+            className={`rounded-lg border p-3 ${
+              report.vwap.position === 'ABOVE'
+                ? 'border-emerald-500/25 bg-emerald-500/[0.05]'
+                : report.vwap.position === 'BELOW'
+                ? 'border-rose-500/25 bg-rose-500/[0.05]'
+                : 'border-white/[0.08] bg-white/[0.02]'
+            }`}
+          >
+            <div className="flex items-center justify-between gap-2 text-[11px]">
+              <span className="text-slate-400">
+                VWAP ({report.vwap.anchorType === 'SESSION_UTC' ? 'Session' : 'Rolling'})
+              </span>
+              <span className="font-mono text-[10px] text-slate-500 tabular-nums">
+                {report.vwap.barsInSession} bars
+              </span>
+            </div>
+            <div className="mt-1 flex items-baseline justify-between gap-2">
+              <span
+                className={`font-display text-sm font-bold ${
+                  report.vwap.position === 'ABOVE'
+                    ? 'text-emerald-400'
+                    : report.vwap.position === 'BELOW'
+                    ? 'text-rose-400'
+                    : 'text-sky-400'
+                }`}
+              >
+                {report.vwap.position.replace('_', ' ')}
+              </span>
+              <span className="font-mono text-xs font-semibold text-white tabular-nums">
+                {fmt(report.vwap.value, symbol)}
+              </span>
+            </div>
+            <div className="mt-1 flex justify-between font-mono text-[10px] text-slate-400 tabular-nums">
+              <span>
+                {report.vwap.deviationPct >= 0 ? '+' : ''}
+                {report.vwap.deviationPct.toFixed(2)}%
+              </span>
+              <span>
+                ±1σ {fmt(report.vwap.lowerBand1, symbol)}–{fmt(report.vwap.upperBand1, symbol)}
+              </span>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* EMA Stack */}
       <div className="mt-4">
         <div className="text-xs font-medium text-slate-300 mb-2">EMA Stack</div>

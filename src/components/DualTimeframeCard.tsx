@@ -205,6 +205,37 @@ function TimeframeBox({
           {summary.confidence}%
         </span>
       </div>
+
+      {(summary.supertrend || summary.vwapPosition) && (
+        <div className="grid grid-cols-2 gap-2 border-t border-white/[0.06] pt-2 text-[10px] font-mono tabular-nums">
+          <div className="flex items-center justify-between">
+            <span className="font-sans text-slate-500">ST</span>
+            <span
+              className={
+                summary.supertrend === 'BULLISH'
+                  ? 'text-emerald-400 font-semibold'
+                  : 'text-rose-400 font-semibold'
+              }
+            >
+              {summary.supertrend ?? '—'}
+            </span>
+          </div>
+          <div className="flex items-center justify-between">
+            <span className="font-sans text-slate-500">VWAP</span>
+            <span
+              className={
+                summary.vwapPosition === 'ABOVE'
+                  ? 'text-emerald-400 font-semibold'
+                  : summary.vwapPosition === 'BELOW'
+                  ? 'text-rose-400 font-semibold'
+                  : 'text-sky-400 font-semibold'
+              }
+            >
+              {summary.vwapPosition ? summary.vwapPosition.replace('_', ' ') : '—'}
+            </span>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
@@ -308,7 +339,7 @@ export function DualTimeframeCard({
               {symbol} · {primaryTf} Entry + {confirmTf} Confirmation
             </h2>
             <p className="text-xs text-slate-400">
-              Combines 45% primary execution timeframe with 55% confirmation timeframe to filter false setups.
+              Combines 45% primary + 55% confirmation TF across Direction, Trend, EMA, RSI, Supertrend &amp; VWAP.
             </p>
           </div>
 

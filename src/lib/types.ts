@@ -71,6 +71,27 @@ export interface StructureEvent {
   label: string;
 }
 
+export interface SupertrendReport {
+  direction: 'BULLISH' | 'BEARISH';
+  value: number;
+  upperBand: number;
+  lowerBand: number;
+  period: number;
+  multiplier: number;
+  flippedRecently: boolean;
+  distancePct: number;
+}
+
+export interface VWAPReport {
+  value: number;
+  upperBand1: number;
+  lowerBand1: number;
+  position: 'ABOVE' | 'BELOW' | 'AT_VWAP';
+  deviationPct: number;
+  barsInSession: number;
+  anchorType: 'SESSION_UTC' | 'ROLLING';
+}
+
 export interface TechnicalReport {
   rsi14: number;
   macd: {
@@ -87,6 +108,8 @@ export interface TechnicalReport {
   emaAlignment: 'BULLISH' | 'BEARISH' | 'MIXED';
   atr14: number;
   atrPct: number;
+  supertrend: SupertrendReport;
+  vwap: VWAPReport;
   trend: 'UPTREND' | 'DOWNTREND' | 'RANGING';
   structureEvents: StructureEvent[];
   supports: number[];
@@ -414,6 +437,8 @@ export interface TimeframeSignalSummary {
   trend: TechnicalReport['trend'];
   emaAlignment: TechnicalReport['emaAlignment'];
   rsi14: number;
+  supertrend?: 'BULLISH' | 'BEARISH';
+  vwapPosition?: 'ABOVE' | 'BELOW' | 'AT_VWAP';
   entryPrice: number;
   stopLoss: number;
   tp1: number;
