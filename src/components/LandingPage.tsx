@@ -49,9 +49,9 @@ export function LandingPage({
                 One disciplined signal from live market intelligence.
               </h1>
               <p className="text-base sm:text-lg text-slate-300 leading-relaxed max-w-xl">
-                JayZee Signal AI combines technical market structure, interactive 3D order-book
-                liquidity depth, volume footprints, macro news sentiment, and five specialized AI
-                desk modules into risk-managed BUY, SELL, or NO TRADE setups.
+                JayZee Signal AI combines dual-timeframe confirmation signals, interactive 3D
+                order-book liquidity depth, volume footprints, macro news sentiment, and five
+                specialized AI desk modules into risk-managed BUY, SELL, or NO TRADE setups.
               </p>
 
               <div className="flex flex-wrap items-center gap-3 pt-2">
@@ -76,12 +76,16 @@ export function LandingPage({
               </div>
             </div>
 
-            {/* Interactive 3D XAUUSD & BTCUSD Sculpture */}
-            <div className="w-full">
+            {/* Interactive 3D XAUUSD & BTCUSD Sculpture with Ambient Studio Halo */}
+            <div className="relative w-full">
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute -inset-4 rounded-2xl bg-[radial-gradient(ellipse_at_center,rgba(251,191,36,0.16),rgba(56,189,248,0.08)_48%,transparent_76%)] blur-2xl"
+              />
               <MarketScene3D
                 mode="hero"
                 symbol="XAUUSD"
-                className="h-[340px] sm:h-[400px] lg:h-[430px] w-full"
+                className="relative h-[360px] sm:h-[420px] lg:h-[450px] w-full"
               />
             </div>
           </div>
@@ -162,7 +166,7 @@ export function LandingPage({
       {/* Split Showcase: Gold & Bitcoin Focus */}
       <section className="mx-auto max-w-[1440px] px-4 sm:px-6 lg:px-8">
         <div className="grid gap-10 lg:grid-cols-2 items-stretch">
-          <div className="overflow-hidden rounded-xl border border-white/[0.08] bg-[#11151B]">
+          <div className="overflow-hidden rounded-xl border border-white/[0.1] bg-[#11151B] shadow-[0_20px_60px_-20px_rgba(0,0,0,0.75)] transition-transform duration-300 hover:-translate-y-0.5">
             <img
               src="/src/assets/images/gold_btc_still_1797658606668.jpg"
               alt="Brushed 24k gold bullion bar beside matte black anodized geometric disc on dark volcanic slate"

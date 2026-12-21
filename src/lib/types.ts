@@ -398,3 +398,45 @@ export interface TradeJournalEntry {
   aiFeedback?: string;
 }
 
+export type DualTimeframeStatus =
+  | 'STRONG_BUY'
+  | 'STRONG_SELL'
+  | 'PARTIAL_BULL'
+  | 'PARTIAL_BEAR'
+  | 'CONFLICT'
+  | 'NEUTRAL';
+
+export interface TimeframeSignalSummary {
+  timeframe: Timeframe;
+  direction: SignalDirection;
+  score: number;
+  confidence: number;
+  trend: TechnicalReport['trend'];
+  emaAlignment: TechnicalReport['emaAlignment'];
+  rsi14: number;
+  entryPrice: number;
+  stopLoss: number;
+  tp1: number;
+  tp2: number;
+}
+
+export interface DualTimeframeReport {
+  symbol: SymbolPair;
+  primaryTf: Timeframe;
+  confirmTf: Timeframe;
+  primary: TimeframeSignalSummary;
+  confirm: TimeframeSignalSummary;
+  status: DualTimeframeStatus;
+  aligned: boolean;
+  confluenceScore: number;
+  confluenceConfidence: number;
+  summary: string;
+  checklist: Array<{
+    label: string;
+    primaryVal: string;
+    confirmVal: string;
+    matched: boolean;
+  }>;
+  updatedAt: number;
+}
+

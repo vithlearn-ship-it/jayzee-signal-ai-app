@@ -11,6 +11,7 @@ import {
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type {
   AIModuleKind,
+  DualTimeframeReport,
   LLMAnalysis,
   MarketSnapshotResponse,
   ModuleWeightConfig,
@@ -19,6 +20,7 @@ import type {
   TickerSnapshot,
   Timeframe,
 } from '../lib/types.ts';
+import { DualTimeframeCard } from './DualTimeframeCard.tsx';
 import { FootprintPanel } from './FootprintPanel.tsx';
 import { HeatmapPanel } from './HeatmapPanel.tsx';
 import { LiveSignalCard } from './LiveSignalCard.tsx';
@@ -67,6 +69,7 @@ export function DashboardPage({
   const [showWeights, setShowWeights] = useState(false);
   const [weightsDraft, setWeightsDraft] = useState<ModuleWeightConfig | null>(null);
   const [autoSignal, setAutoSignal] = useState(true);
+  const [confluenceReport, setConfluenceReport] = useState<DualTimeframeReport | null>(null);
   const lastAutoSignalRef = useRef<string | null>(null);
   const recentSignalsRef = useRef<StoredSignal[]>([]);
   recentSignalsRef.current = recentSignals;
@@ -465,6 +468,14 @@ export function DashboardPage({
             onToggleAutoSignal={() => setAutoSignal((v) => !v)}
           />
 
+          {/* 2-Timeframe Confirmation (Dual-Timeframe Confluence) */}
+          <DualTimeframeCard
+            symbol={symbol}
+            primaryTf={timeframe}
+            onPrimaryTfChange={setTimeframe}
+            onReportUpdate={setConfluenceReport}
+          />
+
           {/* TradingView Chart + Market Analysis Side-by-Side */}
           <div className="grid gap-6 xl:grid-cols-[1.55fr_1fr] items-start">
             <TradingViewChart
@@ -502,7 +513,7 @@ export function DashboardPage({
                     Live 3D Order-Book &amp; Footprint Depth ({symbol})
                   </h3>
                   <p className="text-xs text-slate-400">
-                    Green columns = bid liquidity · Red = ask walls · Front row = footprint delta · Gold beam = spot price
+                    Green = bids · Red = asks · Gold caps = walls · Beacon ring = 2-TF confluence ({confluenceReport?.status?.replace('_', ' ') ?? 'syncing'})
                   </p>
                 </div>
               </div>
@@ -512,7 +523,8 @@ export function DashboardPage({
                 heatmap={snapshot.heatmap}
                 footprint={snapshot.footprint}
                 spotPrice={snapshot.ticker.price}
-                className="h-[360px] lg:h-[400px] w-full"
+                confluenceStatus={confluenceReport?.status}
+                className="h-[380px] lg:h-[420px] w-full"
               />
             </div>
 

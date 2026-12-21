@@ -290,6 +290,166 @@ async function bootstrap() {
     res.json({ deleted: true });
   });
 
+  // Dual-Timeframe Confluence Signal Confirmation endpoint (combines 2 live timeframes)
+  app.get('/api/signals/confluence', async (req, res) => {
+    try {
+      const symbolParsed = SymbolSchema.safeParse(req.query.symbol ?? 'XAUUSD');
+      const primaryParsed = TimeframeSchema.safeParse(req.query.primary ?? 'H1');
+      const confirmParsed = TimeframeSchema.safeParse(req.query.confirm ?? 'H4');
+      if (!symbolParsed.success || !primaryParsed.success || !confirmParsed.success) {
+        res.status(400).json({ error: 'Invalid symbol or timeframe parameters.' });
+        return;
+      }
+
+      const symbol = symbolParsed.data;
+      const primaryTf = primaryParsed.data;
+      const confirmTf = confirmParsed.data;
+
+      const primarySnap = await buildMarketSnapshot(symbol, primaryTf);
+      const confirmSnap =
+        primaryTf === confirmTf
+          ? primarySnap
+          : await buildMarketSnapshot(symbol, confirmTf);
+
+      const pSig = primarySnap.latestSignal;
+      const cSig = confirmSnap.latestSignal;
+      const pTech = primarySnap.technical;
+      const cTech = confirmSnap.technical;
+
+      const confluenceScore = Math.max(
+        -100,
+        Math.min(100, Math.round(pSig.combinedScore * 0.45 + cSig.combinedScore * 0.55))
+      );
+
+      let status:
+        | 'STRONG_BUY'
+        | 'STRONG_SELL'
+        | 'PARTIAL_BULL'
+        | 'PARTIAL_BEAR'
+        | 'CONFLICT'
+        | 'NEUTRAL' = 'NEUTRAL';
+      let aligned = false;
+      let confAdjust = 0;
+      let summary = '';
+
+      if (pSig.direction === 'BUY' && cSig.direction === 'BUY') {
+        status = 'STRONG_BUY';
+        aligned = true;
+        confAdjust = 14;
+        summary = `Both ${primaryTf} and ${confirmTf} confirm BUY momentum. High-conviction bullish alignment (${confluenceScore > 0 ? `+${confluenceScore}` : confluenceScore}).`;
+      } else if (pSig.direction === 'SELL' && cSig.direction === 'SELL') {
+        status = 'STRONG_SELL';
+        aligned = true;
+        confAdjust = 14;
+        summary = `Both ${primaryTf} and ${confirmTf} confirm SELL momentum. High-conviction bearish alignment (${confluenceScore}).`;
+      } else if (
+        (pSig.direction === 'BUY' && cSig.direction === 'SELL') ||
+        (pSig.direction === 'SELL' && cSig.direction === 'BUY')
+      ) {
+        status = 'CONFLICT';
+        aligned = false;
+        confAdjust = -22;
+        summary = `${primaryTf} (${pSig.direction}) conflicts with ${confirmTf} (${cSig.direction}). Wait for both timeframes to agree before entering.`;
+      } else if (
+        (pSig.direction === 'BUY' && cSig.direction === 'NO_TRADE') ||
+        (pSig.direction === 'NO_TRADE' && cSig.direction === 'BUY')
+      ) {
+        status = 'PARTIAL_BULL';
+        aligned = false;
+        confAdjust = -4;
+        summary = `One timeframe favors BUY while the other is neutral. Look for confirmation before risking full size.`;
+      } else if (
+        (pSig.direction === 'SELL' && cSig.direction === 'NO_TRADE') ||
+        (pSig.direction === 'NO_TRADE' && cSig.direction === 'SELL')
+      ) {
+        status = 'PARTIAL_BEAR';
+        aligned = false;
+        confAdjust = -4;
+        summary = `One timeframe favors SELL while the other is neutral. Look for confirmation before risking full size.`;
+      } else {
+        status = 'NEUTRAL';
+        aligned = false;
+        confAdjust = -10;
+        summary = `Both ${primaryTf} and ${confirmTf} are currently neutral / ranging. Patience is preferred until a clean breakout aligns.`;
+      }
+
+      const avgConf = pSig.confidence * 0.45 + cSig.confidence * 0.55;
+      const confluenceConfidence = Math.max(15, Math.min(98, Math.round(avgConf + confAdjust)));
+
+      const rsiSide = (rsi: number) => (rsi >= 55 ? 'Bull' : rsi <= 45 ? 'Bear' : 'Neutral');
+      const checklist = [
+        {
+          label: 'Signal Direction',
+          primaryVal: pSig.direction.replace('_', ' '),
+          confirmVal: cSig.direction.replace('_', ' '),
+          matched: pSig.direction !== 'NO_TRADE' && pSig.direction === cSig.direction,
+        },
+        {
+          label: 'Market Trend',
+          primaryVal: pTech.trend,
+          confirmVal: cTech.trend,
+          matched: pTech.trend !== 'RANGING' && pTech.trend === cTech.trend,
+        },
+        {
+          label: 'EMA Alignment',
+          primaryVal: pTech.emaAlignment,
+          confirmVal: cTech.emaAlignment,
+          matched: pTech.emaAlignment !== 'MIXED' && pTech.emaAlignment === cTech.emaAlignment,
+        },
+        {
+          label: 'RSI Momentum',
+          primaryVal: `${pTech.rsi14.toFixed(1)} (${rsiSide(pTech.rsi14)})`,
+          confirmVal: `${cTech.rsi14.toFixed(1)} (${rsiSide(cTech.rsi14)})`,
+          matched: rsiSide(pTech.rsi14) !== 'Neutral' && rsiSide(pTech.rsi14) === rsiSide(cTech.rsi14),
+        },
+      ];
+
+      res.json({
+        symbol,
+        primaryTf,
+        confirmTf,
+        primary: {
+          timeframe: primaryTf,
+          direction: pSig.direction,
+          score: pSig.combinedScore,
+          confidence: pSig.confidence,
+          trend: pTech.trend,
+          emaAlignment: pTech.emaAlignment,
+          rsi14: pTech.rsi14,
+          entryPrice: pSig.tradePlan.entryPrice,
+          stopLoss: pSig.tradePlan.stopLoss,
+          tp1: pSig.tradePlan.tp1,
+          tp2: pSig.tradePlan.tp2,
+        },
+        confirm: {
+          timeframe: confirmTf,
+          direction: cSig.direction,
+          score: cSig.combinedScore,
+          confidence: cSig.confidence,
+          trend: cTech.trend,
+          emaAlignment: cTech.emaAlignment,
+          rsi14: cTech.rsi14,
+          entryPrice: cSig.tradePlan.entryPrice,
+          stopLoss: cSig.tradePlan.stopLoss,
+          tp1: cSig.tradePlan.tp1,
+          tp2: cSig.tradePlan.tp2,
+        },
+        status,
+        aligned,
+        confluenceScore,
+        confluenceConfidence,
+        summary,
+        checklist,
+        updatedAt: Date.now(),
+      });
+    } catch (err) {
+      log('error', 'api_confluence_failed', { error: err instanceof Error ? err.message : String(err) });
+      res.status(502).json({
+        error: err instanceof Error ? err.message : 'Dual-timeframe confluence check failed.',
+      });
+    }
+  });
+
   // Signal history & filters
   app.get('/api/signals', (req, res) => {
     const symbolFilter = typeof req.query.symbol === 'string' ? req.query.symbol : undefined;
