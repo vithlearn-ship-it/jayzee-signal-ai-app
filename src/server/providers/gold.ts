@@ -385,17 +385,23 @@ class PolygonGoldProvider implements MarketDataProvider {
 class ResilientGoldProvider implements MarketDataProvider {
   readonly symbol = 'XAUUSD' as const;
   private primary: MarketDataProvider;
+  private lastFallbackError: string | null = null;
+  private lastFallbackAt: number | null = null;
 
   constructor() {
-    if (process.env.OANDA_API_KEY && process.env.OANDA_ACCOUNT_ID) {
-      this.primary = new OandaGoldProvider(
-        process.env.OANDA_API_KEY,
-        process.env.OANDA_ACCOUNT_ID
-      );
-    } else if (process.env.TWELVE_DATA_API_KEY) {
-      this.primary = new TwelveDataGoldProvider(process.env.TWELVE_DATA_API_KEY);
-    } else if (process.env.POLYGON_API_KEY) {
-      this.primary = new PolygonGoldProvider(process.env.POLYGON_API_KEY);
+    const oandaKey = process.env.OANDA_API_KEY?.trim();
+    const oandaAccount = process.env.OANDA_ACCOUNT_ID?.trim();
+    const twelveKey = (
+      process.env.TWELVE_DATA_API_KEY ?? process.env.TWELVEDATA_API_KEY
+    )?.trim();
+    const polygonKey = process.env.POLYGON_API_KEY?.trim();
+
+    if (oandaKey && oandaAccount) {
+      this.primary = new OandaGoldProvider(oandaKey, oandaAccount);
+    } else if (twelveKey) {
+      this.primary = new TwelveDataGoldProvider(twelveKey);
+    } else if (polygonKey) {
+      this.primary = new PolygonGoldProvider(polygonKey);
     } else {
       this.primary = paxgProxy;
     }
@@ -413,16 +419,46 @@ class ResilientGoldProvider implements MarketDataProvider {
     return this.primary.proxyNote;
   }
 
+  getStatus() {
+    return {
+      configuredPrimary: this.primary.name,
+      isProxy: this.primary.isProxy,
+      envConfigured: {
+        oanda: Boolean(process.env.OANDA_API_KEY?.trim() && process.env.OANDA_ACCOUNT_ID?.trim()),
+        twelveData: Boolean(
+          (process.env.TWELVE_DATA_API_KEY ?? process.env.TWELVEDATA_API_KEY)?.trim()
+        ),
+        polygon: Boolean(process.env.POLYGON_API_KEY?.trim()),
+      },
+      lastFallbackError: this.lastFallbackError,
+      lastFallbackAt: this.lastFallbackAt,
+    };
+  }
+
+  private sanitizeError(err: unknown): string {
+    const raw = err instanceof Error ? err.message : String(err);
+    return raw.replace(/apikey=[^&\s]+/gi, 'apikey=***').slice(0, 180);
+  }
+
   async getTicker(): Promise<TickerSnapshot> {
     try {
-      return await this.primary.getTicker();
+      const snap = await this.primary.getTicker();
+      this.lastFallbackError = null;
+      return snap;
     } catch (err) {
       if (this.primary === paxgProxy) throw err;
+      const reason = this.sanitizeError(err);
+      this.lastFallbackError = reason;
+      this.lastFallbackAt = Date.now();
       log('warn', 'gold_primary_fallback', {
         primary: this.primary.name,
-        error: err instanceof Error ? err.message : String(err),
+        error: reason,
       });
-      return paxgProxy.getTicker();
+      const fallback = await paxgProxy.getTicker();
+      return {
+        ...fallback,
+        proxyNote: `${this.primary.name} fallback (${reason}). Showing 1:1 gold proxy (PAXG) temporarily.`,
+      };
     }
   }
 
@@ -431,9 +467,12 @@ class ResilientGoldProvider implements MarketDataProvider {
       return await this.primary.getCandles(timeframe, limit);
     } catch (err) {
       if (this.primary === paxgProxy) throw err;
+      const reason = this.sanitizeError(err);
+      this.lastFallbackError = reason;
+      this.lastFallbackAt = Date.now();
       log('warn', 'gold_candles_fallback', {
         primary: this.primary.name,
-        error: err instanceof Error ? err.message : String(err),
+        error: reason,
       });
       return paxgProxy.getCandles(timeframe, limit);
     }
@@ -449,3 +488,6 @@ class ResilientGoldProvider implements MarketDataProvider {
 }
 
 export const goldProvider = new ResilientGoldProvider();
+export function getGoldProviderStatus() {
+  return goldProvider.getStatus();
+}

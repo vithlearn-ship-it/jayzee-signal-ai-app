@@ -25,6 +25,7 @@ import {
 } from './src/server/quant-modules.ts';
 import { log } from './src/server/logger.ts';
 import { fetchNewsReport } from './src/server/news.ts';
+import { getGoldProviderStatus } from './src/server/providers/gold.ts';
 import {
   deleteJournalEntry,
   deleteSignal,
@@ -64,6 +65,7 @@ async function bootstrap() {
       uptimeSec: Math.round(process.uptime()),
       timestamp: new Date().toISOString(),
       llm: getLLMConfigStatus(),
+      goldProvider: getGoldProviderStatus(),
       liveFeeds: {
         BTCUSD: tickers.BTCUSD?.status ?? 'WARMING',
         XAUUSD: tickers.XAUUSD?.status ?? 'WARMING',
