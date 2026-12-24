@@ -181,7 +181,13 @@ export function FiveRuleTradingChart({
     if (report.zoneLock?.activeZone) {
       allPrices.push(
         report.zoneLock.activeZone.breakoutUp,
-        report.zoneLock.activeZone.breakoutDown
+        report.zoneLock.activeZone.breakoutDown,
+        report.zoneLock.activeZone.tp1
+      );
+    } else if (report.zoneLock?.demandZone && report.zoneLock?.supplyZone) {
+      allPrices.push(
+        report.zoneLock.demandZone.low,
+        report.zoneLock.supplyZone.high
       );
     }
     if (showKtr) {
@@ -660,20 +666,46 @@ export function FiveRuleTradingChart({
             JAYZEE
           </text>
 
-          {/* Immutable Locked Zone Band (Breakout-Only Revision) */}
-          {report.zoneLock?.activeZone && (() => {
+          {/* Clear Confident Zones: Immutable LOCKED Blueprint OR Structural DEMAND / SUPPLY Watch Zones */}
+          {report.zoneLock?.activeZone ? (() => {
             const z = report.zoneLock.activeZone;
             const yTop = Math.max(computed.priceTop, computed.yForPrice(z.zoneHigh));
             const yBot = Math.min(computed.priceTop + computed.priceHeight, computed.yForPrice(z.zoneLow));
-            const yBreakUp = Math.max(computed.priceTop, computed.yForPrice(z.breakoutUp));
-            const yBreakDn = Math.min(computed.priceTop + computed.priceHeight, computed.yForPrice(z.breakoutDown));
+            const yTp1 = Math.max(computed.priceTop, Math.min(computed.priceTop + computed.priceHeight, computed.yForPrice(z.tp1)));
+            const ySl = Math.max(computed.priceTop, Math.min(computed.priceTop + computed.priceHeight, computed.yForPrice(z.invalidation)));
             const isLong = z.bias === 'LONG';
-            const fill = isLong ? 'rgba(16,185,129,0.09)' : 'rgba(244,63,94,0.09)';
-            const edge = isLong ? 'rgba(52,211,153,0.55)' : 'rgba(251,113,133,0.55)';
-            const breakCol = isLong ? 'rgba(52,211,153,0.38)' : 'rgba(251,113,133,0.38)';
-            const bandH = Math.max(2, yBot - yTop);
+            const fill = isLong ? 'rgba(16,185,129,0.14)' : 'rgba(244,63,94,0.14)';
+            const edge = isLong ? 'rgba(52,211,153,0.85)' : 'rgba(251,113,133,0.85)';
+            const bandH = Math.max(4, yBot - yTop);
+            const profitY = Math.min(isLong ? yTp1 : yBot, isLong ? yTop : yTp1);
+            const profitH = Math.max(0, Math.abs((isLong ? yTop : yBot) - yTp1));
+            const riskY = Math.min(isLong ? yBot : ySl, isLong ? ySl : yTop);
+            const riskH = Math.max(0, Math.abs((isLong ? yBot : yTop) - ySl));
+            const grade = report.zoneLock.grade ?? 'A';
+            const conv = report.zoneLock.convictionPct ?? z.confidenceAtLock;
             return (
               <g>
+                {/* Reward (TP1) shaded zone on right 55% of chart */}
+                {profitH > 2 && (
+                  <rect
+                    x={computed.leftPad + computed.plotW * 0.42}
+                    y={profitY}
+                    width={computed.plotW * 0.58}
+                    height={profitH}
+                    fill="rgba(16,185,129,0.065)"
+                  />
+                )}
+                {/* Risk (SL) shaded zone on right 55% of chart */}
+                {riskH > 2 && (
+                  <rect
+                    x={computed.leftPad + computed.plotW * 0.42}
+                    y={riskY}
+                    width={computed.plotW * 0.58}
+                    height={riskH}
+                    fill="rgba(244,63,94,0.065)"
+                  />
+                )}
+                {/* Core LOCKED Zone Band */}
                 <rect
                   x={computed.leftPad}
                   y={yTop}
@@ -681,53 +713,131 @@ export function FiveRuleTradingChart({
                   height={bandH}
                   fill={fill}
                 />
+                <line x1={computed.leftPad} x2={computed.width - computed.rightPad} y1={yTop} y2={yTop} stroke={edge} strokeWidth={1.6} />
+                <line x1={computed.leftPad} x2={computed.width - computed.rightPad} y1={yBot} y2={yBot} stroke={edge} strokeWidth={1.6} />
+                {/* TP1 Line & Tag */}
                 <line
-                  x1={computed.leftPad}
+                  x1={computed.leftPad + computed.plotW * 0.42}
                   x2={computed.width - computed.rightPad}
-                  y1={yTop}
-                  y2={yTop}
-                  stroke={edge}
+                  y1={yTp1}
+                  y2={yTp1}
+                  stroke="#34d399"
                   strokeWidth={1.15}
-                />
-                <line
-                  x1={computed.leftPad}
-                  x2={computed.width - computed.rightPad}
-                  y1={yBot}
-                  y2={yBot}
-                  stroke={edge}
-                  strokeWidth={1.15}
-                />
-                <line
-                  x1={computed.leftPad}
-                  x2={computed.width - computed.rightPad}
-                  y1={yBreakUp}
-                  y2={yBreakUp}
-                  stroke={breakCol}
-                  strokeWidth={0.9}
-                  strokeDasharray="3 4"
-                />
-                <line
-                  x1={computed.leftPad}
-                  x2={computed.width - computed.rightPad}
-                  y1={yBreakDn}
-                  y2={yBreakDn}
-                  stroke={breakCol}
-                  strokeWidth={0.9}
-                  strokeDasharray="3 4"
+                  strokeDasharray="4 3"
                 />
                 <text
-                  x={computed.leftPad + 8}
-                  y={Math.max(computed.priceTop + 12, yTop + 12)}
-                  fill={isLong ? '#6ee7b7' : '#fda4af'}
+                  x={computed.width - computed.rightPad - 6}
+                  y={Math.max(computed.priceTop + 10, yTp1 - 4)}
+                  textAnchor="end"
+                  fill="#6ee7b7"
                   fontSize="9.5"
                   fontWeight="700"
                   fontFamily="JetBrains Mono, monospace"
                 >
-                  {`LOCKED ${z.bias} R#${z.revision} · ${fmtShort(z.zoneLow, symbol)}–${fmtShort(z.zoneHigh, symbol)}`}
+                  {`TP1 ${fmtShort(z.tp1, symbol)}${report.zoneLock.tp1Hit ? ' ✓' : ''}`}
+                </text>
+                {/* SL / Breakout Invalidation Line & Tag */}
+                <line
+                  x1={computed.leftPad + computed.plotW * 0.42}
+                  x2={computed.width - computed.rightPad}
+                  y1={ySl}
+                  y2={ySl}
+                  stroke="#fb7185"
+                  strokeWidth={1.15}
+                  strokeDasharray="4 3"
+                />
+                <text
+                  x={computed.width - computed.rightPad - 6}
+                  y={Math.min(computed.priceTop + computed.priceHeight - 4, ySl + 11)}
+                  textAnchor="end"
+                  fill="#fda4af"
+                  fontSize="9.5"
+                  fontWeight="700"
+                  fontFamily="JetBrains Mono, monospace"
+                >
+                  {`SL / BREAK ${fmtShort(z.invalidation, symbol)}`}
+                </text>
+                {/* Clear Corner Badge on Locked Band */}
+                <rect
+                  x={computed.leftPad + 6}
+                  y={Math.max(computed.priceTop + 3, yTop + 3)}
+                  width={compact ? 188 : 244}
+                  height={16}
+                  rx={3}
+                  fill="rgba(8,10,15,0.88)"
+                  stroke={edge}
+                  strokeWidth={0.9}
+                />
+                <text
+                  x={computed.leftPad + 12}
+                  y={Math.max(computed.priceTop + 14, yTop + 14)}
+                  fill={isLong ? '#6ee7b7' : '#fda4af'}
+                  fontSize="9.2"
+                  fontWeight="700"
+                  fontFamily="JetBrains Mono, monospace"
+                >
+                  {`LOCKED ${z.bias} [${grade} ${conv}%] · ${fmtShort(z.zoneLow, symbol)}–${fmtShort(z.zoneHigh, symbol)}`}
                 </text>
               </g>
             );
-          })()}
+          })() : (
+            report.zoneLock?.demandZone &&
+            report.zoneLock?.supplyZone && (() => {
+              const dz = report.zoneLock.demandZone;
+              const sz = report.zoneLock.supplyZone;
+              const dTop = Math.max(computed.priceTop, computed.yForPrice(dz.high));
+              const dBot = Math.min(computed.priceTop + computed.priceHeight, computed.yForPrice(dz.low));
+              const sTop = Math.max(computed.priceTop, computed.yForPrice(sz.high));
+              const sBot = Math.min(computed.priceTop + computed.priceHeight, computed.yForPrice(sz.low));
+              return (
+                <g>
+                  {/* Structural Supply / Sell Watch Zone */}
+                  <rect
+                    x={computed.leftPad}
+                    y={sTop}
+                    width={computed.plotW}
+                    height={Math.max(3, sBot - sTop)}
+                    fill="rgba(244,63,94,0.085)"
+                  />
+                  <line x1={computed.leftPad} x2={computed.width - computed.rightPad} y1={sTop} y2={sTop} stroke="rgba(251,113,133,0.48)" strokeWidth={1} strokeDasharray="5 4" />
+                  <line x1={computed.leftPad} x2={computed.width - computed.rightPad} y1={sBot} y2={sBot} stroke="rgba(251,113,133,0.48)" strokeWidth={1} strokeDasharray="5 4" />
+                  <text
+                    x={computed.leftPad + 8}
+                    y={Math.max(computed.priceTop + 11, sTop + 11)}
+                    fill="#fda4af"
+                    fontSize="9"
+                    fontWeight="700"
+                    fontFamily="JetBrains Mono, monospace"
+                    opacity={0.9}
+                  >
+                    {`SUPPLY · ${sz.source} (${fmtShort(sz.low, symbol)}–${fmtShort(sz.high, symbol)})`}
+                  </text>
+
+                  {/* Structural Demand / Buy Watch Zone */}
+                  <rect
+                    x={computed.leftPad}
+                    y={dTop}
+                    width={computed.plotW}
+                    height={Math.max(3, dBot - dTop)}
+                    fill="rgba(16,185,129,0.085)"
+                  />
+                  <line x1={computed.leftPad} x2={computed.width - computed.rightPad} y1={dTop} y2={dTop} stroke="rgba(52,211,153,0.48)" strokeWidth={1} strokeDasharray="5 4" />
+                  <line x1={computed.leftPad} x2={computed.width - computed.rightPad} y1={dBot} y2={dBot} stroke="rgba(52,211,153,0.48)" strokeWidth={1} strokeDasharray="5 4" />
+                  <text
+                    x={computed.leftPad + 8}
+                    y={Math.min(computed.priceTop + computed.priceHeight - 4, dBot - 4)}
+                    fill="#6ee7b7"
+                    fontSize="9"
+                    fontWeight="700"
+                    fontFamily="JetBrains Mono, monospace"
+                    opacity={0.9}
+                  >
+                    {`DEMAND · ${dz.source} (${fmtShort(dz.low, symbol)}–${fmtShort(dz.high, symbol)})`}
+                  </text>
+                </g>
+              );
+            })()
+          )}
 
           {/* Horizontal KTR± / Pivot 01 / Price Line / OP / MLP / KCB lines */}
           {computed.lines.map((lvl) => {

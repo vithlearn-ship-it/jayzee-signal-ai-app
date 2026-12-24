@@ -1,0 +1,772 @@
+{
+  "signals": [
+    {
+      "id": "037cd977-d5e5-4f20-94c6-9ffbbc7c0eda",
+      "createdAt": 1798120851925,
+      "expiresAt": 1798207251925,
+      "symbol": "XAUUSD",
+      "timeframe": "H1",
+      "direction": "NO_TRADE",
+      "confidence": 58,
+      "combinedScore": -8,
+      "dataSource": "Binance PAXG/USDT (Spot Gold Proxy)",
+      "isProxy": true,
+      "spotPrice": 3614.95,
+      "tradePlan": {
+        "entryType": "MARKET",
+        "entryPrice": 3614.95,
+        "entryZoneLow": 3613.09,
+        "entryZoneHigh": 3616.81,
+        "stopLoss": 3588.65,
+        "invalidationPrice": 3587.1,
+        "tp1": 3654.4,
+        "tp2": 3678.07,
+        "tp3": 3707,
+        "rrTp1": 1.5,
+        "rrTp2": 2.4,
+        "rrTp3": 3.5,
+        "atrRiskMultiple": 2.54,
+        "passesMinRR": true,
+        "minRRRequired": 1.5
+      },
+      "modules": [
+        {
+          "key": "technical",
+          "label": "Technical Confirmation",
+          "score": 20,
+          "confidence": 71,
+          "weight": 0.437,
+          "weightedContribution": 8.75,
+          "summary": "EMA stack (20/50/100/200) is mixed relative to spot 3,614.95."
+        },
+        {
+          "key": "heatmap",
+          "label": "Liquidity Heatmap",
+          "score": -9,
+          "confidence": 49,
+          "weight": 0.187,
+          "weightedContribution": -1.69,
+          "summary": "Bid and ask liquidity are relatively balanced (-4.9% net imbalance).",
+          "isProxy": true
+        },
+        {
+          "key": "footprint",
+          "label": "Order-Flow Footprint",
+          "score": -78,
+          "confidence": 68,
+          "weight": 0.187,
+          "weightedContribution": -14.62,
+          "summary": "Aggressive sellers hit bids (-24.2% net delta) with 7 sell imbalances.",
+          "isProxy": true
+        },
+        {
+          "key": "news",
+          "label": "News Sentiment",
+          "score": 0,
+          "confidence": 50,
+          "weight": 0.187,
+          "weightedContribution": 0,
+          "summary": "Scanned 1 live headlines: neutral sentiment (0)."
+        }
+      ],
+      "reasons": [
+        "Combined score -8 stays inside the neutral filter zone (-18 to +18). Standing aside.",
+        "Technical Confirmation: +20 (44% wt) — EMA stack (20/50/100/200) is mixed relative to spot 3,614.95.",
+        "Liquidity Heatmap: -9 (19% wt) — Bid and ask liquidity are relatively balanced (-4.9% net imbalance).",
+        "Order-Flow Footprint: -78 (19% wt) — Aggressive sellers hit bids (-24.2% net delta) with 7 sell imbalances.",
+        "News Sentiment: 0 (19% wt) — Scanned 1 live headlines: neutral sentiment (0)."
+      ],
+      "warnings": [
+        "One or more data streams use a clearly labeled spot proxy."
+      ],
+      "outcome": "CANCELLED"
+    },
+    {
+      "id": "ca117843-7abb-4d34-afd5-604ef11a0875",
+      "createdAt": 1798117251891,
+      "expiresAt": 1798203651891,
+      "symbol": "XAUUSD",
+      "timeframe": "H1",
+      "direction": "NO_TRADE",
+      "confidence": 65,
+      "combinedScore": 11,
+      "dataSource": "Binance PAXG/USDT (Spot Gold Proxy)",
+      "isProxy": true,
+      "spotPrice": 3614.95,
+      "tradePlan": {
+        "entryType": "MARKET",
+        "entryPrice": 3614.95,
+        "entryZoneLow": 3613.15,
+        "entryZoneHigh": 3616.75,
+        "stopLoss": 3592.93,
+        "invalidationPrice": 3591.43,
+        "tp1": 3647.98,
+        "tp2": 3667.8,
+        "tp3": 3692.03,
+        "rrTp1": 1.5,
+        "rrTp2": 2.4,
+        "rrTp3": 3.5,
+        "atrRiskMultiple": 2.2,
+        "passesMinRR": true,
+        "minRRRequired": 1.5
+      },
+      "modules": [
+        {
+          "key": "technical",
+          "label": "Technical Confirmation",
+          "score": 22,
+          "confidence": 72,
+          "weight": 0.437,
+          "weightedContribution": 9.62,
+          "summary": "EMA stack (20/50/100/200) is mixed relative to spot 3,614.95."
+        },
+        {
+          "key": "heatmap",
+          "label": "Liquidity Heatmap",
+          "score": -5,
+          "confidence": 48,
+          "weight": 0.187,
+          "weightedContribution": -0.94,
+          "summary": "Bid and ask liquidity are relatively balanced (-2.8% net imbalance).",
+          "isProxy": true
+        },
+        {
+          "key": "footprint",
+          "label": "Order-Flow Footprint",
+          "score": 15,
+          "confidence": 54,
+          "weight": 0.187,
+          "weightedContribution": 2.81,
+          "summary": "Aggressive sellers hit bids (-9.1% net delta) with 4 sell imbalances.",
+          "isProxy": true
+        },
+        {
+          "key": "news",
+          "label": "News Sentiment",
+          "score": 0,
+          "confidence": 50,
+          "weight": 0.187,
+          "weightedContribution": 0,
+          "summary": "Scanned 1 live headlines: neutral sentiment (0)."
+        }
+      ],
+      "reasons": [
+        "Combined score +11 stays inside the neutral filter zone (-18 to +18). Standing aside.",
+        "Technical Confirmation: +22 (44% wt) — EMA stack (20/50/100/200) is mixed relative to spot 3,614.95.",
+        "Liquidity Heatmap: -5 (19% wt) — Bid and ask liquidity are relatively balanced (-2.8% net imbalance).",
+        "Order-Flow Footprint: +15 (19% wt) — Aggressive sellers hit bids (-9.1% net delta) with 4 sell imbalances.",
+        "News Sentiment: 0 (19% wt) — Scanned 1 live headlines: neutral sentiment (0)."
+      ],
+      "warnings": [
+        "One or more data streams use a clearly labeled spot proxy."
+      ],
+      "outcome": "CANCELLED"
+    },
+    {
+      "id": "e7ab1a0e-10a4-4607-bb20-46e02bebbe1e",
+      "createdAt": 1798115677806,
+      "expiresAt": 1798202077806,
+      "symbol": "XAUUSD",
+      "timeframe": "H4",
+      "direction": "SELL",
+      "confidence": 71,
+      "combinedScore": -27,
+      "dataSource": "Binance PAXG/USDT (Spot Gold Proxy)",
+      "isProxy": true,
+      "spotPrice": 3616.99,
+      "tradePlan": {
+        "entryType": "MARKET",
+        "entryPrice": 3616.99,
+        "entryZoneLow": 3613.04,
+        "entryZoneHigh": 3620.94,
+        "stopLoss": 3665.24,
+        "invalidationPrice": 3668.53,
+        "tp1": 3544.62,
+        "tp2": 3501.2,
+        "tp3": 3448.13,
+        "rrTp1": 1.5,
+        "rrTp2": 2.4,
+        "rrTp3": 3.5,
+        "atrRiskMultiple": 2.2,
+        "passesMinRR": true,
+        "minRRRequired": 1.5
+      },
+      "modules": [
+        {
+          "key": "technical",
+          "label": "Technical Confirmation",
+          "score": -39,
+          "confidence": 80,
+          "weight": 0.437,
+          "weightedContribution": -17.06,
+          "summary": "EMA stack (20/50/100/200) is mixed relative to spot 3,616.99."
+        },
+        {
+          "key": "heatmap",
+          "label": "Liquidity Heatmap",
+          "score": 5,
+          "confidence": 48,
+          "weight": 0.187,
+          "weightedContribution": 0.94,
+          "summary": "Bid and ask liquidity are relatively balanced (2.9% net imbalance).",
+          "isProxy": true
+        },
+        {
+          "key": "footprint",
+          "label": "Order-Flow Footprint",
+          "score": -58,
+          "confidence": 70,
+          "weight": 0.187,
+          "weightedContribution": -10.87,
+          "summary": "Aggressive sellers hit bids (-26.6% net delta) with 5 sell imbalances.",
+          "isProxy": true
+        },
+        {
+          "key": "news",
+          "label": "News Sentiment",
+          "score": 0,
+          "confidence": 50,
+          "weight": 0.187,
+          "weightedContribution": 0,
+          "summary": "Scanned 1 live headlines: neutral sentiment (0)."
+        }
+      ],
+      "reasons": [
+        "Combined score -27 breaches bearish threshold (-18) with 71% confidence.",
+        "Technical Confirmation: -39 (44% wt) — EMA stack (20/50/100/200) is mixed relative to spot 3,616.99.",
+        "Liquidity Heatmap: +5 (19% wt) — Bid and ask liquidity are relatively balanced (2.9% net imbalance).",
+        "Order-Flow Footprint: -58 (19% wt) — Aggressive sellers hit bids (-26.6% net delta) with 5 sell imbalances.",
+        "News Sentiment: 0 (19% wt) — Scanned 1 live headlines: neutral sentiment (0)."
+      ],
+      "warnings": [
+        "One or more data streams use a clearly labeled spot proxy."
+      ],
+      "outcome": "OPEN"
+    },
+    {
+      "id": "dc211e9f-eb16-45c4-ad8c-95ba16db3c6a",
+      "createdAt": 1798115677724,
+      "expiresAt": 1798202077724,
+      "symbol": "BTCUSD",
+      "timeframe": "H4",
+      "direction": "BUY",
+      "confidence": 92,
+      "combinedScore": 76,
+      "dataSource": "Binance Spot (BTCUSDT)",
+      "isProxy": false,
+      "spotPrice": 48413.39,
+      "tradePlan": {
+        "entryType": "LIMIT",
+        "entryPrice": 48106.7,
+        "entryZoneLow": 47949,
+        "entryZoneHigh": 48264.4,
+        "stopLoss": 45942.8,
+        "invalidationPrice": 45811.3,
+        "tp1": 51352.7,
+        "tp2": 53300.2,
+        "tp3": 55680.6,
+        "rrTp1": 1.5,
+        "rrTp2": 2.4,
+        "rrTp3": 3.5,
+        "atrRiskMultiple": 2.47,
+        "passesMinRR": true,
+        "minRRRequired": 1.5
+      },
+      "modules": [
+        {
+          "key": "technical",
+          "label": "Technical Confirmation",
+          "score": 88,
+          "confidence": 96,
+          "weight": 0.437,
+          "weightedContribution": 38.5,
+          "summary": "EMA stack (20/50/100/200) is mixed relative to spot 48,413.4."
+        },
+        {
+          "key": "heatmap",
+          "label": "Liquidity Heatmap",
+          "score": 100,
+          "confidence": 90,
+          "weight": 0.187,
+          "weightedContribution": 18.75,
+          "summary": "Order-book depth leans bid-heavy (+60.9% imbalance), absorbing sell pressure.",
+          "isProxy": false
+        },
+        {
+          "key": "footprint",
+          "label": "Order-Flow Footprint",
+          "score": 100,
+          "confidence": 92,
+          "weight": 0.187,
+          "weightedContribution": 18.75,
+          "summary": "Aggressive buyers lifted asks (+91.1% net delta) with 11 buy imbalances.",
+          "isProxy": false
+        },
+        {
+          "key": "news",
+          "label": "News Sentiment",
+          "score": 0,
+          "confidence": 72,
+          "weight": 0.187,
+          "weightedContribution": 0,
+          "summary": "Scanned 13 live headlines: neutral sentiment (0)."
+        }
+      ],
+      "reasons": [
+        "Combined score +76 exceeds bullish threshold (+18) with 92% confidence.",
+        "Technical Confirmation: +88 (44% wt) — EMA stack (20/50/100/200) is mixed relative to spot 48,413.4.",
+        "Liquidity Heatmap: +100 (19% wt) — Order-book depth leans bid-heavy (+60.9% imbalance), absorbing sell pressure.",
+        "Order-Flow Footprint: +100 (19% wt) — Aggressive buyers lifted asks (+91.1% net delta) with 11 buy imbalances.",
+        "News Sentiment: 0 (19% wt) — Scanned 13 live headlines: neutral sentiment (0)."
+      ],
+      "warnings": [],
+      "outcome": "OPEN"
+    },
+    {
+      "id": "718da172-07bf-4c5d-b2fd-ab9bb3603f0e",
+      "createdAt": 1798115677637,
+      "expiresAt": 1798202077637,
+      "symbol": "XAUUSD",
+      "timeframe": "H1",
+      "direction": "NO_TRADE",
+      "confidence": 57,
+      "combinedScore": 9,
+      "dataSource": "Binance PAXG/USDT (Spot Gold Proxy)",
+      "isProxy": true,
+      "spotPrice": 3616.99,
+      "tradePlan": {
+        "entryType": "MARKET",
+        "entryPrice": 3616.99,
+        "entryZoneLow": 3615.11,
+        "entryZoneHigh": 3618.87,
+        "stopLoss": 3593.98,
+        "invalidationPrice": 3592.41,
+        "tp1": 3651.51,
+        "tp2": 3672.22,
+        "tp3": 3697.53,
+        "rrTp1": 1.5,
+        "rrTp2": 2.4,
+        "rrTp3": 3.5,
+        "atrRiskMultiple": 2.2,
+        "passesMinRR": true,
+        "minRRRequired": 1.5
+      },
+      "modules": [
+        {
+          "key": "technical",
+          "label": "Technical Confirmation",
+          "score": 44,
+          "confidence": 82,
+          "weight": 0.437,
+          "weightedContribution": 19.25,
+          "summary": "EMA stack (20/50/100/200) is mixed relative to spot 3,616.99."
+        },
+        {
+          "key": "heatmap",
+          "label": "Liquidity Heatmap",
+          "score": 5,
+          "confidence": 48,
+          "weight": 0.187,
+          "weightedContribution": 0.94,
+          "summary": "Bid and ask liquidity are relatively balanced (2.9% net imbalance).",
+          "isProxy": true
+        },
+        {
+          "key": "footprint",
+          "label": "Order-Flow Footprint",
+          "score": -58,
+          "confidence": 70,
+          "weight": 0.187,
+          "weightedContribution": -10.87,
+          "summary": "Aggressive sellers hit bids (-26.6% net delta) with 5 sell imbalances.",
+          "isProxy": true
+        },
+        {
+          "key": "news",
+          "label": "News Sentiment",
+          "score": 0,
+          "confidence": 50,
+          "weight": 0.187,
+          "weightedContribution": 0,
+          "summary": "Scanned 1 live headlines: neutral sentiment (0)."
+        }
+      ],
+      "reasons": [
+        "Combined score +9 stays inside the neutral filter zone (-18 to +18). Standing aside.",
+        "Technical Confirmation: +44 (44% wt) — EMA stack (20/50/100/200) is mixed relative to spot 3,616.99.",
+        "Liquidity Heatmap: +5 (19% wt) — Bid and ask liquidity are relatively balanced (2.9% net imbalance).",
+        "Order-Flow Footprint: -58 (19% wt) — Aggressive sellers hit bids (-26.6% net delta) with 5 sell imbalances.",
+        "News Sentiment: 0 (19% wt) — Scanned 1 live headlines: neutral sentiment (0)."
+      ],
+      "warnings": [
+        "One or more data streams use a clearly labeled spot proxy."
+      ],
+      "outcome": "CANCELLED"
+    },
+    {
+      "id": "32fcde3d-3f8d-469a-88f1-f64bc41c8275",
+      "createdAt": 1798115677568,
+      "expiresAt": 1798202077568,
+      "symbol": "BTCUSD",
+      "timeframe": "H1",
+      "direction": "BUY",
+      "confidence": 88,
+      "combinedScore": 66,
+      "dataSource": "Binance Spot (BTCUSDT)",
+      "isProxy": false,
+      "spotPrice": 48413.39,
+      "tradePlan": {
+        "entryType": "LIMIT",
+        "entryPrice": 48284.7,
+        "entryZoneLow": 48218.5,
+        "entryZoneHigh": 48350.9,
+        "stopLoss": 47475.8,
+        "invalidationPrice": 47420.6,
+        "tp1": 49498.1,
+        "tp2": 50226.2,
+        "tp3": 51116,
+        "rrTp1": 1.5,
+        "rrTp2": 2.4,
+        "rrTp3": 3.5,
+        "atrRiskMultiple": 2.2,
+        "passesMinRR": true,
+        "minRRRequired": 1.5
+      },
+      "modules": [
+        {
+          "key": "technical",
+          "label": "Technical Confirmation",
+          "score": 66,
+          "confidence": 86,
+          "weight": 0.437,
+          "weightedContribution": 28.87,
+          "summary": "EMA stack (20/50/100/200) is bullish relative to spot 48,413.4."
+        },
+        {
+          "key": "heatmap",
+          "label": "Liquidity Heatmap",
+          "score": 100,
+          "confidence": 90,
+          "weight": 0.187,
+          "weightedContribution": 18.75,
+          "summary": "Order-book depth leans bid-heavy (+60.9% imbalance), absorbing sell pressure.",
+          "isProxy": false
+        },
+        {
+          "key": "footprint",
+          "label": "Order-Flow Footprint",
+          "score": 100,
+          "confidence": 92,
+          "weight": 0.187,
+          "weightedContribution": 18.75,
+          "summary": "Aggressive buyers lifted asks (+91.1% net delta) with 11 buy imbalances.",
+          "isProxy": false
+        },
+        {
+          "key": "news",
+          "label": "News Sentiment",
+          "score": 0,
+          "confidence": 72,
+          "weight": 0.187,
+          "weightedContribution": 0,
+          "summary": "Scanned 13 live headlines: neutral sentiment (0)."
+        }
+      ],
+      "reasons": [
+        "Combined score +66 exceeds bullish threshold (+18) with 88% confidence.",
+        "Technical Confirmation: +66 (44% wt) — EMA stack (20/50/100/200) is bullish relative to spot 48,413.4.",
+        "Liquidity Heatmap: +100 (19% wt) — Order-book depth leans bid-heavy (+60.9% imbalance), absorbing sell pressure.",
+        "Order-Flow Footprint: +100 (19% wt) — Aggressive buyers lifted asks (+91.1% net delta) with 11 buy imbalances.",
+        "News Sentiment: 0 (19% wt) — Scanned 13 live headlines: neutral sentiment (0)."
+      ],
+      "warnings": [],
+      "outcome": "OPEN"
+    },
+    {
+      "id": "2d94e9bf-5aa2-465d-bd84-53b6dcfa8718",
+      "createdAt": 1798115677494,
+      "expiresAt": 1798202077494,
+      "symbol": "XAUUSD",
+      "timeframe": "M15",
+      "direction": "SELL",
+      "confidence": 72,
+      "combinedScore": -28,
+      "dataSource": "Binance PAXG/USDT (Spot Gold Proxy)",
+      "isProxy": true,
+      "spotPrice": 3616.99,
+      "tradePlan": {
+        "entryType": "LIMIT",
+        "entryPrice": 3618.35,
+        "entryZoneLow": 3617.65,
+        "entryZoneHigh": 3619.06,
+        "stopLoss": 3626.93,
+        "invalidationPrice": 3627.52,
+        "tp1": 3605.48,
+        "tp2": 3597.76,
+        "tp3": 3588.33,
+        "rrTp1": 1.5,
+        "rrTp2": 2.4,
+        "rrTp3": 3.5,
+        "atrRiskMultiple": 2.2,
+        "passesMinRR": true,
+        "minRRRequired": 1.5
+      },
+      "modules": [
+        {
+          "key": "technical",
+          "label": "Technical Confirmation",
+          "score": -41,
+          "confidence": 82,
+          "weight": 0.437,
+          "weightedContribution": -17.94,
+          "summary": "EMA stack (20/50/100/200) is bullish relative to spot 3,616.99."
+        },
+        {
+          "key": "heatmap",
+          "label": "Liquidity Heatmap",
+          "score": 5,
+          "confidence": 48,
+          "weight": 0.187,
+          "weightedContribution": 0.94,
+          "summary": "Bid and ask liquidity are relatively balanced (2.9% net imbalance).",
+          "isProxy": true
+        },
+        {
+          "key": "footprint",
+          "label": "Order-Flow Footprint",
+          "score": -58,
+          "confidence": 70,
+          "weight": 0.187,
+          "weightedContribution": -10.87,
+          "summary": "Aggressive sellers hit bids (-26.6% net delta) with 5 sell imbalances.",
+          "isProxy": true
+        },
+        {
+          "key": "news",
+          "label": "News Sentiment",
+          "score": 0,
+          "confidence": 50,
+          "weight": 0.187,
+          "weightedContribution": 0,
+          "summary": "Scanned 1 live headlines: neutral sentiment (0)."
+        }
+      ],
+      "reasons": [
+        "Combined score -28 breaches bearish threshold (-18) with 72% confidence.",
+        "Technical Confirmation: -41 (44% wt) — EMA stack (20/50/100/200) is bullish relative to spot 3,616.99.",
+        "Liquidity Heatmap: +5 (19% wt) — Bid and ask liquidity are relatively balanced (2.9% net imbalance).",
+        "Order-Flow Footprint: -58 (19% wt) — Aggressive sellers hit bids (-26.6% net delta) with 5 sell imbalances.",
+        "News Sentiment: 0 (19% wt) — Scanned 1 live headlines: neutral sentiment (0)."
+      ],
+      "warnings": [
+        "One or more data streams use a clearly labeled spot proxy."
+      ],
+      "outcome": "OPEN"
+    },
+    {
+      "id": "599d215e-c541-42b8-8042-9ed9dc02dfdc",
+      "createdAt": 1798115677264,
+      "expiresAt": 1798202077264,
+      "symbol": "BTCUSD",
+      "timeframe": "M15",
+      "direction": "BUY",
+      "confidence": 86,
+      "combinedScore": 66,
+      "dataSource": "Binance Spot (BTCUSDT)",
+      "isProxy": false,
+      "spotPrice": 48413.39,
+      "tradePlan": {
+        "entryType": "LIMIT",
+        "entryPrice": 48358.3,
+        "entryZoneLow": 48330,
+        "entryZoneHigh": 48386.6,
+        "stopLoss": 48041.5,
+        "invalidationPrice": 48017.9,
+        "tp1": 48833.6,
+        "tp2": 49118.8,
+        "tp3": 49467.3,
+        "rrTp1": 1.5,
+        "rrTp2": 2.4,
+        "rrTp3": 3.5,
+        "atrRiskMultiple": 2.01,
+        "passesMinRR": true,
+        "minRRRequired": 1.5
+      },
+      "modules": [
+        {
+          "key": "technical",
+          "label": "Technical Confirmation",
+          "score": 65,
+          "confidence": 78,
+          "weight": 0.437,
+          "weightedContribution": 28.44,
+          "summary": "EMA stack (20/50/100/200) is bullish relative to spot 48,413.4."
+        },
+        {
+          "key": "heatmap",
+          "label": "Liquidity Heatmap",
+          "score": 100,
+          "confidence": 90,
+          "weight": 0.187,
+          "weightedContribution": 18.75,
+          "summary": "Order-book depth leans bid-heavy (+60.9% imbalance), absorbing sell pressure.",
+          "isProxy": false
+        },
+        {
+          "key": "footprint",
+          "label": "Order-Flow Footprint",
+          "score": 100,
+          "confidence": 92,
+          "weight": 0.187,
+          "weightedContribution": 18.75,
+          "summary": "Aggressive buyers lifted asks (+91.1% net delta) with 11 buy imbalances.",
+          "isProxy": false
+        },
+        {
+          "key": "news",
+          "label": "News Sentiment",
+          "score": 0,
+          "confidence": 72,
+          "weight": 0.187,
+          "weightedContribution": 0,
+          "summary": "Scanned 13 live headlines: neutral sentiment (0)."
+        }
+      ],
+      "reasons": [
+        "Combined score +66 exceeds bullish threshold (+18) with 86% confidence.",
+        "Technical Confirmation: +65 (44% wt) — EMA stack (20/50/100/200) is bullish relative to spot 48,413.4.",
+        "Liquidity Heatmap: +100 (19% wt) — Order-book depth leans bid-heavy (+60.9% imbalance), absorbing sell pressure.",
+        "Order-Flow Footprint: +100 (19% wt) — Aggressive buyers lifted asks (+91.1% net delta) with 11 buy imbalances.",
+        "News Sentiment: 0 (19% wt) — Scanned 13 live headlines: neutral sentiment (0)."
+      ],
+      "warnings": [],
+      "outcome": "OPEN"
+    }
+  ],
+  "weights": {
+    "technical": 0.35,
+    "heatmap": 0.15,
+    "footprint": 0.15,
+    "news": 0.15,
+    "llm": 0.2
+  },
+  "lastCandleRun": {
+    "BTCUSD:M15": 1798121700000,
+    "XAUUSD:M15": 1798121700000,
+    "BTCUSD:H1": 1798120800000,
+    "XAUUSD:H1": 1798120800000,
+    "BTCUSD:H4": 1798113600000,
+    "XAUUSD:H4": 1798113600000
+  },
+  "journal": [],
+  "zoneLocks": {
+    "BTCUSD:H1": {
+      "activeZone": {
+        "id": "BTCUSD-H1-R1-1798110000000",
+        "revision": 1,
+        "symbol": "BTCUSD",
+        "timeframe": "H1",
+        "bias": "LONG",
+        "lockedAt": 1798115677567,
+        "lockedBarTime": 1798110000000,
+        "zoneLow": 48071.2,
+        "zoneHigh": 48565.6,
+        "pivot": 48318.4,
+        "breakoutUp": 48660.7,
+        "breakoutDown": 47976.1,
+        "breakBuffer": 95.1,
+        "invalidation": 47976.1,
+        "tp1": 49069.9,
+        "tp2": 49406.1,
+        "tp3": 49826.3,
+        "rrToTp2": 3.18,
+        "confidenceAtLock": 97,
+        "alignedAtLock": 5,
+        "reason": "Confirmed LONG Rev #1 (5/5 rules, Diamond 83%). Locked until candle close breaks 47976.1–48660.7."
+      },
+      "revisionCount": 1,
+      "history": []
+    },
+    "XAUUSD:H1": {
+      "activeZone": {
+        "id": "XAUUSD-H1-R1-1798110000000",
+        "revision": 1,
+        "symbol": "XAUUSD",
+        "timeframe": "H1",
+        "bias": "LONG",
+        "lockedAt": 1798115677636,
+        "lockedBarTime": 1798110000000,
+        "zoneLow": 3611.84,
+        "zoneHigh": 3625.96,
+        "pivot": 3618.9,
+        "breakoutUp": 3628.68,
+        "breakoutDown": 3609.12,
+        "breakBuffer": 2.72,
+        "invalidation": 3609.12,
+        "tp1": 3640.36,
+        "tp2": 3649.96,
+        "tp3": 3661.97,
+        "rrToTp2": 3.18,
+        "confidenceAtLock": 80,
+        "alignedAtLock": 4,
+        "reason": "Confirmed LONG Rev #1 (4/5 rules, Diamond 83%). Locked until candle close breaks 3609.12–3628.68."
+      },
+      "revisionCount": 1,
+      "history": []
+    },
+    "BTCUSD:H4": {
+      "activeZone": {
+        "id": "BTCUSD-H4-R1-1798099200000",
+        "revision": 1,
+        "symbol": "BTCUSD",
+        "timeframe": "H4",
+        "bias": "LONG",
+        "lockedAt": 1798115677722,
+        "lockedBarTime": 1798099200000,
+        "zoneLow": 47089.9,
+        "zoneHigh": 48296.2,
+        "pivot": 47693,
+        "breakoutUp": 48528.2,
+        "breakoutDown": 46857.9,
+        "breakBuffer": 232,
+        "invalidation": 46857.9,
+        "tp1": 49526.6,
+        "tp2": 50346.9,
+        "tp3": 51372.3,
+        "rrToTp2": 1.39,
+        "confidenceAtLock": 97,
+        "alignedAtLock": 5,
+        "reason": "Confirmed LONG Rev #1 (5/5 rules, Diamond 100%). Locked until candle close breaks 46857.9–48528.2."
+      },
+      "revisionCount": 1,
+      "history": []
+    },
+    "BTCUSD:M5": {
+      "activeZone": {
+        "id": "BTCUSD-M5-R1-1798121400000",
+        "revision": 1,
+        "symbol": "BTCUSD",
+        "timeframe": "M5",
+        "bias": "LONG",
+        "lockedAt": 1798121754142,
+        "lockedBarTime": 1798121400000,
+        "zoneLow": 48420.7,
+        "zoneHigh": 48579,
+        "pivot": 48499.8,
+        "breakoutUp": 48609.4,
+        "breakoutDown": 48390.3,
+        "breakBuffer": 30.4,
+        "invalidation": 48390.3,
+        "tp1": 48740.5,
+        "tp2": 48848.1,
+        "tp3": 48982.7,
+        "rrToTp2": 1.44,
+        "confidenceAtLock": 97,
+        "alignedAtLock": 5,
+        "reason": "Confirmed LONG Rev #1 (5/5 rules, Diamond 100%). Locked until candle close breaks 48390.3–48609.4."
+      },
+      "revisionCount": 1,
+      "history": []
+    }
+  }
+}

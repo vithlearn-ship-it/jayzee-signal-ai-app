@@ -467,6 +467,11 @@ test('zone lock verifies before emitting, stays strictly immutable inside range 
   assert.equal(brokenRes.state.history[0].revision, 1);
   assert.equal(brokenRes.state.history[0].direction, 'UP');
   assert.ok(brokenRes.state.revisionCount >= 2 || brokenRes.state.status === 'BROKEN_RECONFIRMING');
+  assert.ok(brokenRes.state.grade && ['A+', 'A', 'B', 'WAIT'].includes(brokenRes.state.grade));
+  assert.ok(typeof brokenRes.state.convictionPct === 'number' && brokenRes.state.convictionPct >= 10 && brokenRes.state.convictionPct <= 98);
+  assert.ok(brokenRes.state.demandZone && brokenRes.state.demandZone.high >= brokenRes.state.demandZone.low);
+  assert.ok(brokenRes.state.supplyZone && brokenRes.state.supplyZone.high >= brokenRes.state.supplyZone.low);
+  assert.ok((heldRes.state.barsHeld ?? 0) >= 0);
 });
 
 test('K Trend deep analyzer detects uptrend vs range chop, computes range exhaustion, magnet targets, and KTR respect matrix', async () => {

@@ -773,6 +773,14 @@ export interface ZoneBreakRecord {
   direction: 'UP' | 'DOWN';
 }
 
+export interface ZoneBand {
+  low: number;
+  high: number;
+  mid: number;
+  label: string;
+  source: string;
+}
+
 export interface ZoneLockState {
   status: 'LOCKED' | 'ANALYZING' | 'BROKEN_RECONFIRMING';
   activeZone: LockedZone | null;
@@ -785,6 +793,13 @@ export interface ZoneLockState {
   preEmissionScore: number; // 0..100
   preEmissionPassed: number;
   preEmissionTotal: number;
+  grade?: 'A+' | 'A' | 'B' | 'WAIT';
+  convictionPct?: number; // 0..100 holistic zone confidence
+  barsHeld?: number;
+  tp1Hit?: boolean;
+  tp2Hit?: boolean;
+  demandZone?: ZoneBand;
+  supplyZone?: ZoneBand;
   checks: ZoneLockCheck[];
   history: ZoneBreakRecord[];
 }

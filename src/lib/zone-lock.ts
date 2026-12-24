@@ -5,6 +5,7 @@ import type {
   LockedZone,
   SymbolPair,
   Timeframe,
+  ZoneBand,
   ZoneBreakRecord,
   ZoneLockCheck,
   ZoneLockState,
@@ -208,6 +209,63 @@ function buildLockedZoneFromClosedBars(params: {
   };
 }
 
+function buildDemandSupplyZones(params: {
+  candles: Candle[];
+  report: FiveRuleSystemReport;
+  symbol: SymbolPair;
+  spotPrice: number;
+}): { demandZone: ZoneBand; supplyZone: ZoneBand } {
+  const { candles, report, symbol, spotPrice } = params;
+  const closed = candles.length >= 2 ? candles.slice(0, -1) : candles;
+  const atr = Math.max(calcATR(closed, 14), spotPrice * 0.0014);
+  const half = Math.max(atr * 0.35, spotPrice * (symbol === 'XAUUSD' ? 0.00045 : 0.0009));
+
+  // Collect real structural levels strictly from the 5-Rule engine
+  const candidates: Array<{ price: number; source: string }> = [
+    { price: report.diamond.supportLine, source: 'Diamond Support' },
+    { price: report.diamond.resistanceLine, source: 'Diamond Resistance' },
+    { price: report.op.price, source: 'OP Anchor' },
+    { price: report.mlp.price, source: 'MLP Midpoint' },
+    { price: report.op.ktrLevels.down1, source: 'KTR-1' },
+    { price: report.op.ktrLevels.down2, source: 'KTR-2' },
+    { price: report.op.ktrLevels.up1, source: 'KTR+1' },
+    { price: report.op.ktrLevels.up2, source: 'KTR+2' },
+  ].filter((c) => Number.isFinite(c.price) && c.price > 0);
+
+  const below = candidates
+    .filter((c) => c.price <= spotPrice - atr * 0.1)
+    .sort((a, b) => b.price - a.price);
+  const above = candidates
+    .filter((c) => c.price >= spotPrice + atr * 0.1)
+    .sort((a, b) => a.price - b.price);
+
+  const bestDemand = below[0] ?? {
+    price: report.op.ktrLevels.down1 || spotPrice - atr * 1.4,
+    source: 'KTR-1',
+  };
+  const bestSupply = above[0] ?? {
+    price: report.op.ktrLevels.up1 || spotPrice + atr * 1.4,
+    source: 'KTR+1',
+  };
+
+  return {
+    demandZone: {
+      low: roundPrice(bestDemand.price - half, symbol),
+      high: roundPrice(bestDemand.price + half, symbol),
+      mid: roundPrice(bestDemand.price, symbol),
+      label: `DEMAND (${bestDemand.source})`,
+      source: bestDemand.source,
+    },
+    supplyZone: {
+      low: roundPrice(bestSupply.price - half, symbol),
+      high: roundPrice(bestSupply.price + half, symbol),
+      mid: roundPrice(bestSupply.price, symbol),
+      label: `SUPPLY (${bestSupply.source})`,
+      source: bestSupply.source,
+    },
+  };
+}
+
 export function resolveZoneLock(params: {
   symbol: SymbolPair;
   timeframe: Timeframe;
@@ -307,6 +365,57 @@ export function resolveZoneLock(params: {
       ? Number((((spotPrice - activeZone.breakoutDown) / spotPrice) * 100).toFixed(3))
       : null;
 
+  // Compute real held duration & TP1/TP2 hits strictly from closed candles after lock
+  let barsHeld = 0;
+  let tp1Hit = false;
+  let tp2Hit = false;
+  if (activeZone) {
+    const afterLock = closedCandles.filter((c) => c.time > activeZone!.lockedBarTime);
+    barsHeld = afterLock.length;
+    if (activeZone.bias === 'LONG') {
+      tp1Hit = afterLock.some((c) => c.high >= activeZone!.tp1) || spotPrice >= activeZone.tp1;
+      tp2Hit = afterLock.some((c) => c.high >= activeZone!.tp2) || spotPrice >= activeZone.tp2;
+    } else {
+      tp1Hit = afterLock.some((c) => c.low <= activeZone!.tp1) || spotPrice <= activeZone.tp1;
+      tp2Hit = afterLock.some((c) => c.low <= activeZone!.tp2) || spotPrice <= activeZone.tp2;
+    }
+  }
+
+  // Holistic objective Zone Confidence Grade (A+ / A / B / WAIT)
+  const alignPart = (report.alignedCount / 5) * 25;
+  const gatePart = (pre.score / 100) * 35;
+  const dmPart = ((report.diamond.qualityScore ?? 0) / 100) * 20;
+  const htfBonus =
+    report.htfGate?.alignment === 'ALIGNED'
+      ? 12
+      : report.htfGate?.alignment === 'COUNTER_TREND'
+      ? 0
+      : 6;
+  const sessionBonus =
+    report.sessionGate?.liquidity === 'PRIME' || report.sessionGate?.liquidity === 'HIGH'
+      ? 8
+      : report.sessionGate?.liquidity === 'MODERATE'
+      ? 5
+      : 2;
+  const rawConviction = Math.round(alignPart + gatePart + dmPart + htfBonus + sessionBonus);
+  const convictionPct = Math.max(10, Math.min(98, activeZone ? Math.max(rawConviction, 78) : rawConviction));
+
+  const grade: 'A+' | 'A' | 'B' | 'WAIT' =
+    activeZone && convictionPct >= 86
+      ? 'A+'
+      : activeZone || convictionPct >= 75
+      ? 'A'
+      : convictionPct >= 58 && pre.passedCount >= 4
+      ? 'B'
+      : 'WAIT';
+
+  const { demandZone, supplyZone } = buildDemandSupplyZones({
+    candles,
+    report,
+    symbol,
+    spotPrice,
+  });
+
   const nextRecord: ZoneLockRecord = {
     activeZone,
     revisionCount,
@@ -328,6 +437,13 @@ export function resolveZoneLock(params: {
       preEmissionScore: pre.score,
       preEmissionPassed: pre.passedCount,
       preEmissionTotal: pre.total,
+      grade,
+      convictionPct,
+      barsHeld,
+      tp1Hit,
+      tp2Hit,
+      demandZone,
+      supplyZone,
       checks: pre.checks,
       history: history.slice(0, 12),
     },

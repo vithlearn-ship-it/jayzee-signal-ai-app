@@ -459,6 +459,206 @@ export function FiveRuleSystemPanel({
           </div>
         )}
 
+        {/* Prominent Clear Zone Confidence Card (always visible above chart) */}
+        {report.zoneLock && (() => {
+          const zl = report.zoneLock;
+          const z = zl.activeZone;
+          const grade = zl.grade ?? (z ? 'A' : 'WAIT');
+          const conv = zl.convictionPct ?? zl.preEmissionScore;
+          const gradeColor =
+            grade === 'A+'
+              ? 'text-emerald-300 border-emerald-400/50 bg-emerald-500/15'
+              : grade === 'A'
+              ? 'text-emerald-400 border-emerald-500/40 bg-emerald-500/10'
+              : grade === 'B'
+              ? 'text-amber-300 border-amber-400/40 bg-amber-500/10'
+              : 'text-slate-300 border-white/[0.15] bg-white/[0.04]';
+          const barColor =
+            conv >= 80
+              ? 'bg-emerald-400'
+              : conv >= 60
+              ? 'bg-amber-400'
+              : 'bg-sky-400';
+
+          // Visual position marker (0%..100%) between lower boundary & upper boundary
+          const lowBound = z
+            ? Math.min(z.invalidation, z.zoneLow, z.tp1)
+            : zl.demandZone?.low ?? report.op.ktrLevels.down1;
+          const highBound = z
+            ? Math.max(z.invalidation, z.zoneHigh, z.tp1)
+            : zl.supplyZone?.high ?? report.op.ktrLevels.up1;
+          const posPct = Math.max(
+            3,
+            Math.min(97, ((effectiveSpot - lowBound) / Math.max(highBound - lowBound, 1e-6)) * 100)
+          );
+
+          return (
+            <div className="rounded-xl border border-white/[0.1] bg-[#0B0E14] p-3.5 sm:p-4 space-y-3">
+              {/* Header: Status + Grade + Confidence Bar */}
+              <div className="flex flex-col gap-2.5 lg:flex-row lg:items-center lg:justify-between">
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <div
+                    className={`flex h-9 w-11 items-center justify-center rounded-lg border font-mono text-sm font-extrabold tabular-nums ${gradeColor}`}
+                  >
+                    {grade}
+                  </div>
+                  <div>
+                    <div className="flex flex-wrap items-center gap-2 text-xs">
+                      <span className="inline-flex items-center gap-1.5 font-display font-bold text-white">
+                        <Lock
+                          className={`h-3.5 w-3.5 ${
+                            z ? 'text-emerald-400' : 'text-sky-400'
+                          }`}
+                        />
+                        {z
+                          ? lang === 'km'
+                            ? `តំបន់ចាក់សោរួច (${z.bias} · Rev #${z.revision})`
+                            : `Locked Zone (${z.bias} · Rev #${z.revision})`
+                          : lang === 'km'
+                          ? 'ផែនទីតំបន់ច្បាស់លាស់ (រង់ចាំបញ្ជាក់)'
+                          : 'Clear Structural Zones (Watching)'}
+                      </span>
+                      {z && (zl.barsHeld ?? 0) > 0 && (
+                        <span className="font-mono text-[10px] text-slate-400 tabular-nums">
+                          · {zl.barsHeld} {lang === 'km' ? 'ទៀន' : 'bars'}
+                        </span>
+                      )}
+                      {z && zl.tp1Hit && (
+                        <span className="font-mono text-[10px] font-bold text-emerald-400">
+                          · TP1 ✓
+                        </span>
+                      )}
+                      {z && zl.tp2Hit && (
+                        <span className="font-mono text-[10px] font-bold text-emerald-300">
+                          · TP2 ✓
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-[11px] text-slate-400 mt-0.5">
+                      {z
+                        ? lang === 'km'
+                          ? 'មិនផ្លាស់ប្តូរឡើយ រហូតទាល់តែទៀនបិទបំបែកក្រៅតំបន់'
+                          : 'Strictly immutable until a closed candle breaks outside the band'
+                        : lang === 'km'
+                        ? `ឆ្លងកាត់លក្ខខណ្ឌ ${zl.preEmissionPassed}/${zl.preEmissionTotal} — បង្ហាញតំបន់ Demand & Supply ពិតសម្រាប់រង់ចាំ`
+                        : `${zl.preEmissionPassed}/${zl.preEmissionTotal} checks passed — showing real Demand & Supply watch zones`}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-3 min-w-[200px] lg:w-64">
+                  <div className="flex-1 space-y-1">
+                    <div className="flex justify-between text-[10px] font-mono tabular-nums">
+                      <span className="font-sans text-slate-400">
+                        {lang === 'km' ? 'ទំនុកចិត្តតំបន់' : 'Zone Confidence'}
+                      </span>
+                      <span className="font-bold text-white">{conv}%</span>
+                    </div>
+                    <div className="h-2 w-full rounded-full bg-white/[0.08] overflow-hidden">
+                      <div
+                        className={`h-full rounded-full transition-all duration-500 ${barColor}`}
+                        style={{ width: `${conv}%` }}
+                      />
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => jumpToTab('zone')}
+                    className="shrink-0 rounded-md border border-white/[0.1] bg-white/[0.03] px-2.5 py-1.5 text-[10.5px] font-semibold text-slate-200 hover:bg-white/[0.08] cursor-pointer"
+                  >
+                    {lang === 'km' ? 'ពិនិត្យ' : 'Details'}
+                  </button>
+                </div>
+              </div>
+
+              {/* 3 Crystal-Clear Price Zones Side-by-Side */}
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5 font-mono tabular-nums">
+                {/* Demand / Buy Zone */}
+                <div className="rounded-lg border border-emerald-500/25 bg-emerald-500/[0.045] px-3.5 py-2.5">
+                  <div className="flex items-center justify-between text-[10px] font-sans">
+                    <span className="font-semibold text-emerald-300">
+                      {lang === 'km' ? 'តំបន់ទិញ (DEMAND)' : 'DEMAND / BUY ZONE'}
+                    </span>
+                    <span className="text-slate-400">
+                      {zl.demandZone?.source ?? 'Support'}
+                    </span>
+                  </div>
+                  <div className="mt-1 text-sm sm:text-base font-bold text-white">
+                    {zl.demandZone
+                      ? `${fmt(zl.demandZone.low, symbol)} – ${fmt(zl.demandZone.high, symbol)}`
+                      : fmt(report.diamond.supportLine, symbol)}
+                  </div>
+                </div>
+
+                {/* Active Locked Zone OR Current Anchor */}
+                <div
+                  className={`rounded-lg border px-3.5 py-2.5 ${
+                    z
+                      ? z.bias === 'LONG'
+                        ? 'border-emerald-400/45 bg-emerald-500/[0.08]'
+                        : 'border-rose-400/45 bg-rose-500/[0.08]'
+                      : 'border-amber-400/30 bg-amber-500/[0.05]'
+                  }`}
+                >
+                  <div className="flex items-center justify-between text-[10px] font-sans">
+                    <span className="font-semibold text-amber-300">
+                      {z
+                        ? lang === 'km'
+                          ? `តំបន់សកម្ម (LOCKED ${z.bias})`
+                          : `LOCKED ${z.bias} ZONE`
+                        : lang === 'km'
+                        ? 'តម្លៃកណ្តាល (OP / PIVOT)'
+                        : 'ACTIVE PIVOT / OP'}
+                    </span>
+                    <span className="text-slate-400">
+                      {z ? `SL ${fmt(z.invalidation, symbol)}` : `Spot $${fmt(effectiveSpot, symbol)}`}
+                    </span>
+                  </div>
+                  <div className="mt-1 text-sm sm:text-base font-bold text-white">
+                    {z
+                      ? `${fmt(z.zoneLow, symbol)} – ${fmt(z.zoneHigh, symbol)}`
+                      : `${fmt(report.op.price, symbol)} / ${fmt(pivot01, symbol)}`}
+                  </div>
+                </div>
+
+                {/* Supply / Sell Zone */}
+                <div className="rounded-lg border border-rose-500/25 bg-rose-500/[0.045] px-3.5 py-2.5">
+                  <div className="flex items-center justify-between text-[10px] font-sans">
+                    <span className="font-semibold text-rose-300">
+                      {lang === 'km' ? 'តំបន់លក់ (SUPPLY)' : 'SUPPLY / SELL ZONE'}
+                    </span>
+                    <span className="text-slate-400">
+                      {zl.supplyZone?.source ?? 'Resistance'}
+                    </span>
+                  </div>
+                  <div className="mt-1 text-sm sm:text-base font-bold text-white">
+                    {zl.supplyZone
+                      ? `${fmt(zl.supplyZone.low, symbol)} – ${fmt(zl.supplyZone.high, symbol)}`
+                      : fmt(report.diamond.resistanceLine, symbol)}
+                  </div>
+                </div>
+              </div>
+
+              {/* Live Price Position Gauge */}
+              <div className="space-y-1 font-mono text-[10px] tabular-nums">
+                <div className="relative h-2 w-full rounded-full bg-gradient-to-r from-emerald-500/35 via-white/[0.08] to-rose-500/35">
+                  <div
+                    className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 h-3.5 w-3.5 rounded-full bg-white border-2 border-amber-400 shadow-[0_0_10px_rgba(251,191,36,0.7)] transition-all duration-300"
+                    style={{ left: `${posPct}%` }}
+                  />
+                </div>
+                <div className="flex items-center justify-between text-slate-400">
+                  <span>{fmt(lowBound, symbol)}</span>
+                  <span className="text-amber-300 font-semibold">
+                    {lang === 'km' ? 'តម្លៃឥឡូវ' : 'SPOT'} ${fmt(effectiveSpot, symbol)}
+                  </span>
+                  <span>{fmt(highBound, symbol)}</span>
+                </div>
+              </div>
+            </div>
+          );
+        })()}
+
         {/* Layout: Horizontal 5-rule bar in compact/split mode, vertical rail + chart otherwise */}
         {compact ? (
           <div className="space-y-3">
@@ -1280,9 +1480,9 @@ export function FiveRuleSystemPanel({
                         cls: 'text-amber-300',
                       },
                       {
-                        label: 'Locked At (UTC)',
-                        val: new Date(report.zoneLock.activeZone.lockedAt).toISOString().slice(11, 16),
-                        cls: 'text-slate-300',
+                        label: 'Held / Targets',
+                        val: `${report.zoneLock.barsHeld ?? 0}b · ${report.zoneLock.tp1Hit ? 'TP1✓' : 'TP1'} ${report.zoneLock.tp2Hit ? 'TP2✓' : 'TP2'}`,
+                        cls: report.zoneLock.tp1Hit ? 'text-emerald-400' : 'text-slate-300',
                       },
                     ].map((cell) => (
                       <div key={cell.label} className="border-b border-white/[0.06] pb-2">
