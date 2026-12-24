@@ -245,3 +245,30 @@ test('diamond anti-fakeout guard blocks repainting on last 2 bars and flags bull
   assert.ok(report.diamond.trapWarning?.toLowerCase().includes('bull-trap'), `Expected bull-trap warning, got ${report.diamond.trapWarning}`);
   assert.equal(report.verdict, 'WAIT', 'Bull-trap liquidity sweep must suppress BUY_BIG');
 });
+
+test('deep 5-rule gates enforce HTF alignment, session liquidity, news blackout, and emit Diamond audit + tradeMap', async () => {
+  const { buildFiveRuleSystem } = await import('../src/lib/five-rule-system.ts');
+  const candles = makeTrendingCandles(160, 3500, 2.2);
+  const spot = candles[candles.length - 1].close;
+
+  const clearReport = buildFiveRuleSystem(candles, 'XAUUSD', spot, 25, 'M15', {
+    score: 20,
+    highImpactActive: false,
+    noTradeWindow: false,
+  });
+  assert.equal(clearReport.htfGate?.targetTf, 'H1');
+  assert.equal(clearReport.htfGate?.alignment, 'ALIGNED');
+  assert.ok(clearReport.sessionGate?.label.length);
+  assert.equal(clearReport.newsGate?.status, 'CLEAR');
+  assert.equal(clearReport.diamondAudit?.forwardBars, 5);
+  assert.ok((clearReport.tradeMap?.rrToTp2 ?? 0) >= 1.8);
+
+  const blackoutReport = buildFiveRuleSystem(candles, 'XAUUSD', spot, 25, 'M15', {
+    score: -10,
+    highImpactActive: true,
+    noTradeWindow: true,
+    noTradeReason: 'FOMC rate decision blackout window',
+  });
+  assert.equal(blackoutReport.newsGate?.status, 'BLACKOUT');
+  assert.equal(blackoutReport.verdict, 'WAIT', 'News blackout must suppress BUY_BIG');
+});

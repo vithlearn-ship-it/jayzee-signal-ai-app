@@ -3,10 +3,14 @@ import {
   ArrowDownRight,
   ArrowUpRight,
   CheckCircle2,
+  Clock,
   Diamond,
   Layers,
   Maximize2,
   Minus,
+  Newspaper,
+  ShieldCheck,
+  TrendingUp,
   XCircle,
 } from 'lucide-react';
 import { useState } from 'react';
@@ -103,6 +107,7 @@ export function FiveRuleSystemPanel({
   onOpenTerminal?: () => void;
 }) {
   const [selectedId, setSelectedId] = useState<'01' | '02' | '03' | '04' | '05'>('01');
+  const [studyTab, setStudyTab] = useState<'rule' | 'gates' | 'audit'>('rule');
 
   if (!report || report.rules.length === 0) return null;
 
@@ -399,54 +404,296 @@ export function FiveRuleSystemPanel({
           </div>
         )}
 
-        {/* Active Rule Explanation Card + 6-Point Diamond Anti-Fakeout Checklist */}
-        <div className="rounded-lg border border-white/[0.07] bg-[#0B0E14] p-4 space-y-3">
-          <div className="space-y-1">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2 text-xs">
-                <span className="font-mono font-semibold text-amber-400">
-                  RULE {activeRule.id}
-                </span>
-                <span className="text-slate-600">/</span>
-                <span className="font-display text-sm font-bold text-white">
-                  {activeRule.title}
-                </span>
-              </div>
-              <span className={`font-mono text-xs font-semibold ${statusColor(activeRule.status)}`}>
-                {activeRule.signalLabel} · {activeRule.valueLabel}
-              </span>
-            </div>
-            <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
-              {activeRule.description}
-            </p>
-          </div>
-
-          {activeRule.key === 'diamond' && report.diamond.filters && report.diamond.filters.length > 0 && (
-            <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3 border-t border-white/[0.06] pt-3">
-              {report.diamond.filters.map((f) => (
-                <div
-                  key={f.label}
-                  className={`rounded-md border px-3 py-2 text-[11px] ${
-                    f.passed
-                      ? 'border-emerald-500/25 bg-emerald-500/[0.05]'
-                      : 'border-rose-500/25 bg-rose-500/[0.05]'
+        {/* Deep Study Drawer: 3 Tabs (Rule Breakdown / HTF·Session·News Gates / Diamond Audit) */}
+        <div className="rounded-lg border border-white/[0.08] bg-[#0B0E14] overflow-hidden">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.06] bg-[#090B0E] px-3 py-2">
+            <div className="flex flex-wrap items-center gap-1">
+              {[
+                { id: 'rule' as const, label: 'Rule Deep Study' },
+                { id: 'gates' as const, label: 'HTF · Session · News' },
+                { id: 'audit' as const, label: 'Diamond Audit' },
+              ].map((t) => (
+                <button
+                  key={t.id}
+                  type="button"
+                  onClick={() => setStudyTab(t.id)}
+                  className={`rounded-md px-3 py-1 text-[11px] font-semibold transition-colors cursor-pointer ${
+                    studyTab === t.id
+                      ? 'bg-amber-400 text-neutral-950'
+                      : 'text-slate-400 hover:text-white hover:bg-white/[0.04]'
                   }`}
                 >
-                  <div className="flex items-center gap-1.5 font-semibold text-white">
-                    {f.passed ? (
-                      <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400 shrink-0" />
-                    ) : (
-                      <XCircle className="h-3.5 w-3.5 text-rose-400 shrink-0" />
-                    )}
-                    <span>{f.label}</span>
-                  </div>
-                  <p className="mt-1 text-[10.5px] text-slate-400 leading-snug">
-                    {f.detail}
-                  </p>
-                </div>
+                  {t.label}
+                </button>
               ))}
             </div>
-          )}
+
+            {/* Compact Live Gate Status Strip */}
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-[10px]">
+              {report.htfGate && (
+                <span
+                  className={
+                    report.htfGate.alignment === 'ALIGNED'
+                      ? 'text-emerald-400'
+                      : report.htfGate.alignment === 'COUNTER_TREND'
+                      ? 'text-rose-400'
+                      : 'text-slate-400'
+                  }
+                >
+                  {report.htfGate.targetTf}: {report.htfGate.alignment.replace('_', ' ')}
+                </span>
+              )}
+              {report.sessionGate && (
+                <span
+                  className={
+                    report.sessionGate.liquidity === 'PRIME'
+                      ? 'text-emerald-400'
+                      : report.sessionGate.liquidity === 'LOW'
+                      ? 'text-amber-400'
+                      : 'text-sky-400'
+                  }
+                >
+                  {report.sessionGate.liquidity} LIQ
+                </span>
+              )}
+              {report.newsGate && (
+                <span
+                  className={
+                    report.newsGate.status === 'BLACKOUT'
+                      ? 'text-rose-400 font-bold'
+                      : report.newsGate.status === 'CAUTION'
+                      ? 'text-amber-400'
+                      : 'text-emerald-400'
+                  }
+                >
+                  NEWS: {report.newsGate.status}
+                </span>
+              )}
+            </div>
+          </div>
+
+          <div className="p-4 space-y-3">
+            {studyTab === 'rule' && (
+              <>
+                <div className="space-y-1">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 text-xs">
+                      <span className="font-mono font-semibold text-amber-400">
+                        RULE {activeRule.id}
+                      </span>
+                      <span className="text-slate-600">/</span>
+                      <span className="font-display text-sm font-bold text-white">
+                        {activeRule.title}
+                      </span>
+                    </div>
+                    <span className={`font-mono text-xs font-semibold ${statusColor(activeRule.status)}`}>
+                      {activeRule.signalLabel} · {activeRule.valueLabel}
+                    </span>
+                  </div>
+                  <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
+                    {activeRule.description}
+                  </p>
+                </div>
+
+                {activeRule.key === 'diamond' && report.diamond.filters && report.diamond.filters.length > 0 && (
+                  <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3 border-t border-white/[0.06] pt-3">
+                    {report.diamond.filters.map((f) => (
+                      <div
+                        key={f.label}
+                        className={`rounded-md border px-3 py-2 text-[11px] ${
+                          f.passed
+                            ? 'border-emerald-500/25 bg-emerald-500/[0.05]'
+                            : 'border-rose-500/25 bg-rose-500/[0.05]'
+                        }`}
+                      >
+                        <div className="flex items-center gap-1.5 font-semibold text-white">
+                          {f.passed ? (
+                            <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400 shrink-0" />
+                          ) : (
+                            <XCircle className="h-3.5 w-3.5 text-rose-400 shrink-0" />
+                          )}
+                          <span>{f.label}</span>
+                        </div>
+                        <p className="mt-1 text-[10.5px] text-slate-400 leading-snug">
+                          {f.detail}
+                        </p>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </>
+            )}
+
+            {studyTab === 'gates' && (
+              <div className="space-y-3">
+                <div className="grid gap-3 md:grid-cols-3">
+                  {report.htfGate && (
+                    <div
+                      className={`rounded-lg border p-3.5 space-y-1.5 ${
+                        report.htfGate.alignment === 'ALIGNED'
+                          ? 'border-emerald-500/30 bg-emerald-500/[0.05]'
+                          : report.htfGate.alignment === 'COUNTER_TREND'
+                          ? 'border-rose-500/30 bg-rose-500/[0.05]'
+                          : 'border-white/[0.08] bg-white/[0.02]'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2 text-xs">
+                        <span className="inline-flex items-center gap-1.5 font-semibold text-white">
+                          <TrendingUp className="h-3.5 w-3.5 text-amber-400" />
+                          HTF Gate ({report.htfGate.targetTf})
+                        </span>
+                        <span className="font-mono text-[10.5px] font-bold text-slate-200">
+                          {report.htfGate.trend}
+                        </span>
+                      </div>
+                      <div className="font-mono text-[11px] text-slate-300 tabular-nums">
+                        EMA20: {fmt(report.htfGate.ema20, symbol)} ({report.htfGate.distancePct >= 0 ? '+' : ''}
+                        {report.htfGate.distancePct.toFixed(2)}%)
+                      </div>
+                      <p className="text-[11px] text-slate-400 leading-snug">
+                        {report.htfGate.detail}
+                      </p>
+                    </div>
+                  )}
+
+                  {report.sessionGate && (
+                    <div
+                      className={`rounded-lg border p-3.5 space-y-1.5 ${
+                        report.sessionGate.liquidity === 'PRIME'
+                          ? 'border-emerald-500/30 bg-emerald-500/[0.05]'
+                          : report.sessionGate.liquidity === 'LOW' || report.sessionGate.volatilityState === 'DEAD_CHOP'
+                          ? 'border-amber-500/30 bg-amber-500/[0.05]'
+                          : 'border-white/[0.08] bg-white/[0.02]'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2 text-xs">
+                        <span className="inline-flex items-center gap-1.5 font-semibold text-white">
+                          <Clock className="h-3.5 w-3.5 text-sky-400" />
+                          {report.sessionGate.label}
+                        </span>
+                        <span className="font-mono text-[10.5px] font-bold text-slate-200">
+                          {report.sessionGate.liquidity}
+                        </span>
+                      </div>
+                      <div className="font-mono text-[11px] text-slate-300 tabular-nums">
+                        Vol: {report.sessionGate.volatilityState.replace('_', ' ')} ({report.sessionGate.atrRatio}× ATR)
+                      </div>
+                      <p className="text-[11px] text-slate-400 leading-snug">
+                        {report.sessionGate.detail}
+                      </p>
+                    </div>
+                  )}
+
+                  {report.newsGate && (
+                    <div
+                      className={`rounded-lg border p-3.5 space-y-1.5 ${
+                        report.newsGate.status === 'BLACKOUT'
+                          ? 'border-rose-500/35 bg-rose-500/[0.08]'
+                          : report.newsGate.status === 'CAUTION'
+                          ? 'border-amber-500/30 bg-amber-500/[0.05]'
+                          : 'border-emerald-500/25 bg-emerald-500/[0.04]'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2 text-xs">
+                        <span className="inline-flex items-center gap-1.5 font-semibold text-white">
+                          <Newspaper className="h-3.5 w-3.5 text-cyan-400" />
+                          Macro News Guard
+                        </span>
+                        <span className="font-mono text-[10.5px] font-bold text-slate-200">
+                          {report.newsGate.status}
+                        </span>
+                      </div>
+                      <div className="font-mono text-[11px] text-slate-300 tabular-nums">
+                        Sentiment: {report.newsGate.sentimentScore >= 0 ? '+' : ''}
+                        {report.newsGate.sentimentScore}
+                      </div>
+                      <p className="text-[11px] text-slate-400 leading-snug">
+                        {report.newsGate.reason}
+                      </p>
+                    </div>
+                  )}
+                </div>
+
+                {report.tradeMap && (
+                  <div className="rounded-lg border border-white/[0.08] bg-[#080A0F] p-3.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5">
+                      <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-white">
+                        <ShieldCheck className="h-4 w-4 text-amber-400" />
+                        5-Rule Execution Plan ({report.tradeMap.bias})
+                      </span>
+                      <span className="font-mono text-[11px] text-amber-300 tabular-nums">
+                        R:R to TP2 = 1:{report.tradeMap.rrToTp2} · Risk = {report.tradeMap.riskAtrMultiple}× ATR
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 font-mono text-[11px] tabular-nums">
+                      {[
+                        { label: 'Entry Zone', val: `${fmt(report.tradeMap.entryZoneLow, symbol)}–${fmt(report.tradeMap.entryZoneHigh, symbol)}`, cls: 'text-white' },
+                        { label: 'Stop Loss', val: fmt(report.tradeMap.stopLoss, symbol), cls: 'text-rose-400' },
+                        { label: 'TP1 (KTR)', val: fmt(report.tradeMap.tp1, symbol), cls: 'text-emerald-300' },
+                        { label: 'TP2 (2R)', val: fmt(report.tradeMap.tp2, symbol), cls: 'text-emerald-400' },
+                        { label: 'TP3 (3R)', val: fmt(report.tradeMap.tp3, symbol), cls: 'text-cyan-300' },
+                      ].map((m) => (
+                        <div key={m.label} className="rounded-md border border-white/[0.06] bg-[#0B0E14] px-2.5 py-2">
+                          <div className="font-sans text-[10px] text-slate-400">{m.label}</div>
+                          <div className={`font-bold ${m.cls}`}>{m.val}</div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {studyTab === 'audit' && report.diamondAudit && (
+              <div className="space-y-3">
+                <div className="grid gap-3 md:grid-cols-3">
+                  <div className="rounded-lg border border-emerald-500/30 bg-emerald-500/[0.05] p-3.5 font-mono tabular-nums">
+                    <div className="font-sans text-[11px] font-semibold text-emerald-300">
+                      Confirmed Diamonds ({report.diamondAudit.confirmedTotal})
+                    </div>
+                    <div className="mt-1 text-2xl font-bold text-white">
+                      {report.diamondAudit.confirmedFollowThroughPct}%
+                    </div>
+                    <div className="text-[11px] text-slate-400">
+                      Avg 5-bar move: {report.diamondAudit.confirmedAvgMoveAtr}× ATR
+                    </div>
+                  </div>
+
+                  <div className="rounded-lg border border-rose-500/30 bg-rose-500/[0.05] p-3.5 font-mono tabular-nums">
+                    <div className="font-sans text-[11px] font-semibold text-rose-300">
+                      Blocked Fakes ({report.diamondAudit.blockedTotal})
+                    </div>
+                    <div className="mt-1 text-2xl font-bold text-white">
+                      {report.diamondAudit.blockedFollowThroughPct}%
+                    </div>
+                    <div className="text-[11px] text-slate-400">
+                      Avg 5-bar move: {report.diamondAudit.blockedAvgMoveAtr}× ATR
+                    </div>
+                  </div>
+
+                  <div className="rounded-lg border border-cyan-500/30 bg-cyan-500/[0.05] p-3.5 font-mono tabular-nums">
+                    <div className="font-sans text-[11px] font-semibold text-cyan-300">
+                      Filter Edge Improvement
+                    </div>
+                    <div
+                      className={`mt-1 text-2xl font-bold ${
+                        report.diamondAudit.edgeDeltaPct >= 0 ? 'text-emerald-400' : 'text-amber-300'
+                      }`}
+                    >
+                      {report.diamondAudit.edgeDeltaPct >= 0 ? '+' : ''}
+                      {report.diamondAudit.edgeDeltaPct}%
+                    </div>
+                    <div className="text-[11px] text-slate-400">
+                      Confirmed vs Blocked ({report.diamondAudit.lookbackBars} real bars)
+                    </div>
+                  </div>
+                </div>
+                <p className="text-[11px] text-slate-400 leading-relaxed">
+                  {report.diamondAudit.note} Toggle <span className="text-rose-300 font-semibold">Blocked Fakes</span> on the chart toolbar above to inspect rejected swings directly against price action.
+                </p>
+              </div>
+            )}
+          </div>
         </div>
       </div>
     </section>

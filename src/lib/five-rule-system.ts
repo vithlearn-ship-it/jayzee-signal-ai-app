@@ -5,8 +5,114 @@ import type {
   FiveRuleItem,
   FiveRuleSystemReport,
   FiveRuleVerdict,
+  NewsReport,
   SymbolPair,
 } from './types.ts';
+
+function resampleCandles(candles: Candle[], groupSize: number): Candle[] {
+  const out: Candle[] = [];
+  for (let i = 0; i + groupSize <= candles.length; i += groupSize) {
+    const chunk = candles.slice(i, i + groupSize);
+    out.push({
+      time: chunk[0].time,
+      open: chunk[0].open,
+      high: Math.max(...chunk.map((c) => c.high)),
+      low: Math.min(...chunk.map((c) => c.low)),
+      close: chunk[chunk.length - 1].close,
+      volume: chunk.reduce((s, c) => s + (c.volume || 0), 0),
+    });
+  }
+  return out;
+}
+
+function getHtfConfig(timeframe?: string): { targetTf: string; groupSize: number } {
+  switch (timeframe) {
+    case 'M5':
+      return { targetTf: 'H1', groupSize: 12 };
+    case 'M15':
+      return { targetTf: 'H1', groupSize: 4 };
+    case 'H1':
+      return { targetTf: 'H4', groupSize: 4 };
+    case 'H4':
+      return { targetTf: 'D1', groupSize: 6 };
+    case 'D1':
+      return { targetTf: 'W1', groupSize: 5 };
+    default:
+      return { targetTf: 'HTF', groupSize: 4 };
+  }
+}
+
+function buildSessionGate(
+  timeMs: number,
+  symbol: SymbolPair,
+  atr: number,
+  candles: Candle[]
+): NonNullable<FiveRuleSystemReport['sessionGate']> {
+  const hourUtc = new Date(timeMs).getUTCHours();
+  let session: NonNullable<FiveRuleSystemReport['sessionGate']>['session'] = 'LONDON';
+  let label = 'London Session';
+  let liquidity: NonNullable<FiveRuleSystemReport['sessionGate']>['liquidity'] = 'HIGH';
+  let sessionNote = 'Active institutional European volume supports directional breakouts.';
+
+  if (hourUtc >= 13 && hourUtc < 17) {
+    session = 'LONDON_NY_OVERLAP';
+    label = 'London / NY Overlap';
+    liquidity = 'PRIME';
+    sessionNote = 'Peak global liquidity window — lowest spread and strongest breakout follow-through.';
+  } else if (hourUtc >= 7 && hourUtc < 13) {
+    session = 'LONDON';
+    label = 'London Session';
+    liquidity = 'HIGH';
+    sessionNote = 'Strong European flow establishes intraday OP direction and KTR expansions.';
+  } else if (hourUtc >= 17 && hourUtc < 21) {
+    session = 'NEW_YORK';
+    label = 'New York Session';
+    liquidity = 'MODERATE';
+    sessionNote = 'US afternoon flow — watch for late-day profit-taking near KTR±2.';
+  } else if (hourUtc >= 0 && hourUtc < 7) {
+    session = 'ASIA';
+    label = 'Asia Session';
+    liquidity = symbol === 'BTCUSD' ? 'MODERATE' : 'LOW';
+    sessionNote =
+      symbol === 'BTCUSD'
+        ? '24/7 crypto flow remains tradable, though range sweeps occur near OP.'
+        : 'Lower bullion liquidity — higher risk of false Diamond breaks and OP whipsaws.';
+  } else {
+    session = 'ROLLOVER';
+    label = 'Rollover / Late NY';
+    liquidity = symbol === 'BTCUSD' ? 'MODERATE' : 'LOW';
+    sessionNote =
+      symbol === 'BTCUSD'
+        ? 'Transition window before UTC daily open — wait for new OP anchor.'
+        : 'Daily rollover spread widening — avoid aggressive breakout entries.';
+  }
+
+  // Rolling baseline ATR comparison
+  const trs: number[] = [];
+  for (let i = Math.max(1, candles.length - 50); i < candles.length; i++) {
+    const c = candles[i];
+    const p = candles[i - 1];
+    trs.push(Math.max(c.high - c.low, Math.abs(c.high - p.close), Math.abs(c.low - p.close)));
+  }
+  const baselineAtr = trs.reduce((s, v) => s + v, 0) / Math.max(trs.length, 1) || atr;
+  const atrRatio = baselineAtr > 0 ? atr / baselineAtr : 1;
+  const volatilityState: NonNullable<FiveRuleSystemReport['sessionGate']>['volatilityState'] =
+    atrRatio >= 1.25 ? 'EXPANDING' : atrRatio <= 0.72 ? 'DEAD_CHOP' : 'NORMAL';
+
+  return {
+    session,
+    label,
+    liquidity,
+    volatilityState,
+    atrRatio: Number(atrRatio.toFixed(2)),
+    detail:
+      volatilityState === 'DEAD_CHOP'
+        ? `${sessionNote} Volatility is compressed (${atrRatio.toFixed(2)}× avg ATR) — high chop risk.`
+        : volatilityState === 'EXPANDING'
+        ? `${sessionNote} Volatility is expanding (${atrRatio.toFixed(2)}× avg ATR).`
+        : sessionNote,
+  };
+}
 
 const MA_RIBBON_PERIODS = [5, 8, 10, 13, 18, 21, 26, 30, 34, 50];
 
@@ -27,7 +133,8 @@ export function buildFiveRuleSystem(
   symbol: SymbolPair,
   spotPrice: number,
   footprintSessionDelta = 0,
-  timeframe?: string
+  timeframe?: string,
+  newsReport?: Pick<NewsReport, 'score' | 'highImpactActive' | 'noTradeWindow' | 'noTradeReason'>
 ): FiveRuleSystemReport {
   const safeSpot =
     Number.isFinite(spotPrice) && spotPrice > 0
@@ -695,17 +802,276 @@ export function buildFiveRuleSystem(
     explanation = `Bearish bias developing. Confirm remaining filters (${passedFilterCount}/6 Diamond checks passed) before sizing up.`;
   }
 
+  // --- DEEP STUDY MODULES: HTF Gate, Session Gate, News Guard, Diamond Forward Audit, Trade Map ---
+  const { targetTf, groupSize } = getHtfConfig(timeframe);
+  const htfBars = resampleCandles(candles, groupSize);
+  let htfTrend: 'UPTREND' | 'DOWNTREND' | 'RANGING' = 'RANGING';
+  let htfBias: 'BULLISH' | 'BEARISH' | 'NEUTRAL' = 'NEUTRAL';
+  let htfEma20 = safeSpot;
+  let htfDistPct = 0;
+  if (htfBars.length >= 6) {
+    const htfCloses = htfBars.map((b) => b.close);
+    const htfSeries = calcEMASeries(htfCloses, Math.min(20, Math.max(4, htfCloses.length - 1)));
+    htfEma20 = htfSeries[htfSeries.length - 1] ?? safeSpot;
+    const prevEma = htfSeries[Math.max(0, htfSeries.length - 4)] ?? htfEma20;
+    htfDistPct = htfEma20 > 0 ? ((safeSpot - htfEma20) / htfEma20) * 100 : 0;
+    const slopePct = prevEma > 0 ? ((htfEma20 - prevEma) / prevEma) * 100 : 0;
+    if (safeSpot > htfEma20 && slopePct >= 0.03) {
+      htfTrend = 'UPTREND';
+      htfBias = 'BULLISH';
+    } else if (safeSpot < htfEma20 && slopePct <= -0.03) {
+      htfTrend = 'DOWNTREND';
+      htfBias = 'BEARISH';
+    }
+  }
+  const activeDirection: 'BULL' | 'BEAR' | 'NONE' =
+    verdict === 'BUY_BIG' || verdict === 'BUY_SETUP'
+      ? 'BULL'
+      : verdict === 'SELL_BIG' || verdict === 'SELL_SETUP'
+      ? 'BEAR'
+      : bullCount > bearCount
+      ? 'BULL'
+      : bearCount > bullCount
+      ? 'BEAR'
+      : 'NONE';
+  const htfAlignment: 'ALIGNED' | 'COUNTER_TREND' | 'NEUTRAL' =
+    htfBias === 'NEUTRAL' || activeDirection === 'NONE'
+      ? 'NEUTRAL'
+      : (htfBias === 'BULLISH' && activeDirection === 'BULL') ||
+        (htfBias === 'BEARISH' && activeDirection === 'BEAR')
+      ? 'ALIGNED'
+      : 'COUNTER_TREND';
+
+  const htfGate: NonNullable<FiveRuleSystemReport['htfGate']> = {
+    sourceTf: timeframe ?? 'BASE',
+    targetTf,
+    trend: htfTrend,
+    bias: htfBias,
+    ema20: roundPrice(htfEma20, symbol),
+    distancePct: Number(htfDistPct.toFixed(3)),
+    alignment: htfAlignment,
+    detail:
+      htfAlignment === 'ALIGNED'
+        ? `${targetTf} resampled trend (${htfTrend}) confirms the ${timeframe ?? 'base'} 5-Rule bias.`
+        : htfAlignment === 'COUNTER_TREND'
+        ? `Counter-trend warning: fighting ${targetTf} ${htfTrend} (EMA20 ${roundPrice(htfEma20, symbol).toLocaleString()}). Reduce size or wait pullback.`
+        : `${targetTf} structure is currently ranging around EMA20 (${roundPrice(htfEma20, symbol).toLocaleString()}).`,
+  };
+
+  const sessionGate = buildSessionGate(lastBar.time, symbol, atr, candles);
+
+  const newsBlackout = Boolean(newsReport?.noTradeWindow);
+  const newsCaution = Boolean(newsReport?.highImpactActive && !newsBlackout);
+  const newsGate: NonNullable<FiveRuleSystemReport['newsGate']> = {
+    status: newsBlackout ? 'BLACKOUT' : newsCaution ? 'CAUTION' : 'CLEAR',
+    highImpactActive: Boolean(newsReport?.highImpactActive),
+    noTradeWindow: newsBlackout,
+    sentimentScore: newsReport?.score ?? 0,
+    reason: newsBlackout
+      ? newsReport?.noTradeReason || 'High-impact macro event window — avoid breakout entries.'
+      : newsCaution
+      ? 'High-impact headlines active — widen caution around OP and Diamond sweeps.'
+      : 'No macro blackout active — normal technical execution conditions.',
+  };
+
+  // Enforce News Blackout Guard & HTF warnings directly on verdict
+  if (newsBlackout && (verdict === 'BUY_BIG' || verdict === 'SELL_BIG')) {
+    verdict = 'WAIT';
+    headline = 'Macro News Blackout — Holding 5-Rule Signal';
+    explanation = newsGate.reason;
+  }
+  if (newsBlackout) warnings.push(newsGate.reason);
+  if (htfAlignment === 'COUNTER_TREND') warnings.push(htfGate.detail);
+  if (sessionGate.volatilityState === 'DEAD_CHOP') {
+    warnings.push(`Low-volatility chop (${sessionGate.atrRatio}× avg ATR) during ${sessionGate.label}.`);
+  }
+
+  // Real In-Sample Diamond Anti-Fakeout Forward Audit (zero lookahead: checks 5 bars strictly AFTER confirmation at i+2)
+  const forwardBars = 5;
+  let audConfirmed = 0;
+  let audConfirmedHits = 0;
+  let audConfirmedMoveSum = 0;
+  let audBlocked = 0;
+  let audBlockedHits = 0;
+  let audBlockedMoveSum = 0;
+  let lastAudBull = -99;
+  let lastAudBear = -99;
+  const hitThresholdAtr = 0.55;
+
+  for (let i = 4; i < candles.length - 2 - forwardBars; i++) {
+    const bar = candles[i];
+    const bM2 = candles[i - 2];
+    const bM1 = candles[i - 1];
+    const bP1 = candles[i + 1];
+    const bP2 = candles[i + 2];
+    const rawLow =
+      bar.low <= bM2.low &&
+      bar.low <= bM1.low &&
+      bar.low <= bP1.low &&
+      bar.low <= bP2.low &&
+      (bar.low < bM1.low || bar.low < bP1.low);
+    const rawHigh =
+      bar.high >= bM2.high &&
+      bar.high >= bM1.high &&
+      bar.high >= bP1.high &&
+      bar.high >= bP2.high &&
+      (bar.high > bM1.high || bar.high > bP1.high);
+    if (!rawLow && !rawHigh) continue;
+
+    const entryRef = bP2.close;
+    const futureSlice = candles.slice(i + 3, i + 3 + forwardBars);
+    const localBarRange = Math.max(bar.high - bar.low, 1e-6);
+    const bullCountLocal = ribbonSeries.reduce(
+      (cnt, series) => cnt + (bar.close >= series[i] ? 1 : 0),
+      0
+    );
+    const ksiLocal = clamp((smoothKsi[i] / (avgAbsFlow * 0.9)) * 78, -100, 100);
+
+    if (rawLow) {
+      const bounceMove = Math.max(bP1.close, bP2.close) - bar.low;
+      const lowerWickRatio = (Math.min(bar.open, bar.close) - bar.low) / localBarRange;
+      const flowRecovering = smoothKsi[i + 1] > smoothKsi[i] || ksiLocal >= -18;
+      const closeConfirmed = bP2.close > bar.low + localBarRange * 0.55 && bP2.close >= bP1.open;
+      const volOk = !hasRealVolume || Math.max(bar.volume, bP1.volume) >= avgVolume * 0.82;
+      const spacedOk = i - lastAudBull >= 5;
+      const trendOk = bar.close >= (ma30Series[i] ?? bar.close) || bullCountLocal >= 5;
+      let sc = 0;
+      if (bounceMove >= atr * 0.42) sc += 25;
+      if (closeConfirmed) sc += 25;
+      if (flowRecovering) sc += 20;
+      if (volOk) sc += 12;
+      if (lowerWickRatio >= 0.32 || trendOk) sc += 18;
+      const isConfirmed = spacedOk && sc >= 65 && bounceMove >= atr * 0.35 && closeConfirmed;
+      const maxFav = (Math.max(...futureSlice.map((c) => c.high)) - entryRef) / atr;
+      const hit = maxFav >= hitThresholdAtr;
+      if (isConfirmed) {
+        lastAudBull = i;
+        audConfirmed += 1;
+        if (hit) audConfirmedHits += 1;
+        audConfirmedMoveSum += maxFav;
+      } else {
+        audBlocked += 1;
+        if (hit) audBlockedHits += 1;
+        audBlockedMoveSum += maxFav;
+      }
+    } else if (rawHigh) {
+      const dropMove = bar.high - Math.min(bP1.close, bP2.close);
+      const upperWickRatio = (bar.high - Math.max(bar.open, bar.close)) / localBarRange;
+      const flowFading = smoothKsi[i + 1] < smoothKsi[i] || ksiLocal <= 18;
+      const closeConfirmed = bP2.close < bar.high - localBarRange * 0.55 && bP2.close <= bP1.open;
+      const volOk = !hasRealVolume || Math.max(bar.volume, bP1.volume) >= avgVolume * 0.82;
+      const spacedOk = i - lastAudBear >= 5;
+      const trendOk = bar.close <= (ma30Series[i] ?? bar.close) || bullCountLocal <= 5;
+      let sc = 0;
+      if (dropMove >= atr * 0.42) sc += 25;
+      if (closeConfirmed) sc += 25;
+      if (flowFading) sc += 20;
+      if (volOk) sc += 12;
+      if (upperWickRatio >= 0.32 || trendOk) sc += 18;
+      const isConfirmed = spacedOk && sc >= 65 && dropMove >= atr * 0.35 && closeConfirmed;
+      const maxFav = (entryRef - Math.min(...futureSlice.map((c) => c.low))) / atr;
+      const hit = maxFav >= hitThresholdAtr;
+      if (isConfirmed) {
+        lastAudBear = i;
+        audConfirmed += 1;
+        if (hit) audConfirmedHits += 1;
+        audConfirmedMoveSum += maxFav;
+      } else {
+        audBlocked += 1;
+        if (hit) audBlockedHits += 1;
+        audBlockedMoveSum += maxFav;
+      }
+    }
+  }
+
+  const confirmedPct = audConfirmed > 0 ? Math.round((audConfirmedHits / audConfirmed) * 100) : 0;
+  const blockedPct = audBlocked > 0 ? Math.round((audBlockedHits / audBlocked) * 100) : 0;
+  const confirmedAvgAtr = audConfirmed > 0 ? Number((audConfirmedMoveSum / audConfirmed).toFixed(2)) : 0;
+  const blockedAvgAtr = audBlocked > 0 ? Number((audBlockedMoveSum / audBlocked).toFixed(2)) : 0;
+  const edgeDeltaPct = confirmedPct - blockedPct;
+
+  const diamondAudit: NonNullable<FiveRuleSystemReport['diamondAudit']> = {
+    lookbackBars: candles.length,
+    forwardBars,
+    confirmedTotal: audConfirmed,
+    confirmedFollowThroughPct: confirmedPct,
+    confirmedAvgMoveAtr: confirmedAvgAtr,
+    blockedTotal: audBlocked,
+    blockedFollowThroughPct: blockedPct,
+    blockedAvgMoveAtr: blockedAvgAtr,
+    edgeDeltaPct,
+    note: `Measured strictly after bar close (i+2) over the next ${forwardBars} candles across ${candles.length} live API bars (hit target ≥ ${hitThresholdAtr}× ATR).`,
+  };
+
+  // Structured 5-Rule Trade Execution Map (Entry Zone, SL, TP1, TP2, TP3, R:R)
+  const mapBias: 'LONG' | 'SHORT' | 'WAIT' =
+    verdict === 'BUY_BIG' || verdict === 'BUY_SETUP'
+      ? 'LONG'
+      : verdict === 'SELL_BIG' || verdict === 'SELL_SETUP'
+      ? 'SHORT'
+      : 'WAIT';
+  const entryZoneLow = roundPrice(safeSpot - atr * 0.25, symbol);
+  const entryZoneHigh = roundPrice(safeSpot + atr * 0.25, symbol);
+  const riskDist = Math.max(
+    mapBias === 'LONG'
+      ? safeSpot - invalidation
+      : mapBias === 'SHORT'
+      ? invalidation - safeSpot
+      : atr * 1.1,
+    atr * 0.7
+  );
+  const mapSL = roundPrice(
+    mapBias === 'LONG' ? safeSpot - riskDist : mapBias === 'SHORT' ? safeSpot + riskDist : invalidation,
+    symbol
+  );
+  const tp1 = roundPrice(
+    mapBias === 'LONG'
+      ? Math.max(safeSpot + riskDist * 1.2, ktrLevels.up1 > safeSpot ? ktrLevels.up1 : safeSpot + riskDist * 1.2)
+      : mapBias === 'SHORT'
+      ? Math.min(safeSpot - riskDist * 1.2, ktrLevels.down1 < safeSpot ? ktrLevels.down1 : safeSpot - riskDist * 1.2)
+      : safeSpot + riskDist * 1.2,
+    symbol
+  );
+  const tp2 = roundPrice(
+    mapBias === 'LONG' ? safeSpot + riskDist * 2.0 : mapBias === 'SHORT' ? safeSpot - riskDist * 2.0 : safeSpot + riskDist * 2.0,
+    symbol
+  );
+  const tp3 = roundPrice(
+    mapBias === 'LONG' ? safeSpot + riskDist * 3.0 : mapBias === 'SHORT' ? safeSpot - riskDist * 3.0 : safeSpot + riskDist * 3.0,
+    symbol
+  );
+  const rrToTp2 = Number((Math.abs(tp2 - safeSpot) / Math.max(riskDist, 1e-6)).toFixed(2));
+  const riskAtrMultiple = Number((riskDist / Math.max(atr, 1e-6)).toFixed(2));
+
+  const tradeMap: NonNullable<FiveRuleSystemReport['tradeMap']> = {
+    bias: mapBias,
+    entryZoneLow,
+    entryZoneHigh,
+    stopLoss: mapSL,
+    tp1,
+    tp2,
+    tp3,
+    rrToTp2,
+    riskAtrMultiple,
+  };
+
   const alignedCount = Math.max(bullCount, bearCount);
   const trapPenalty = bullTrap || bearTrap ? 18 : 0;
+  const htfAdj = htfAlignment === 'ALIGNED' ? 6 : htfAlignment === 'COUNTER_TREND' ? -10 : 0;
+  const sessionAdj = sessionGate.liquidity === 'PRIME' ? 4 : sessionGate.volatilityState === 'DEAD_CHOP' ? -6 : 0;
+  const newsPenalty = newsBlackout ? 20 : newsCaution ? 6 : 0;
   const confidence = clamp(
     Math.round(
       alignedCount * 15 +
         (verdict === 'BUY_BIG' || verdict === 'SELL_BIG' ? 14 : 0) +
         (Math.abs(ksiScore) / 100) * 10 +
         (diamondQualityScore / 100) * 8 -
-        trapPenalty
+        trapPenalty +
+        htfAdj +
+        sessionAdj -
+        newsPenalty
     ),
-    18,
+    15,
     97
   );
 
@@ -762,6 +1128,11 @@ export function buildFiveRuleSystem(
       filters: diamondFilters,
     },
     warnings,
+    htfGate,
+    sessionGate,
+    newsGate,
+    diamondAudit,
+    tradeMap,
     rules,
     bars,
     updatedAt: Date.now(),

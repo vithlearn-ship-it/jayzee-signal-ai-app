@@ -571,6 +571,54 @@ export interface FiveRuleSystemReport {
     }>;
   };
   warnings?: string[];
+  htfGate?: {
+    sourceTf: string;
+    targetTf: string;
+    trend: 'UPTREND' | 'DOWNTREND' | 'RANGING';
+    bias: 'BULLISH' | 'BEARISH' | 'NEUTRAL';
+    ema20: number;
+    distancePct: number;
+    alignment: 'ALIGNED' | 'COUNTER_TREND' | 'NEUTRAL';
+    detail: string;
+  };
+  sessionGate?: {
+    session: 'LONDON_NY_OVERLAP' | 'LONDON' | 'NEW_YORK' | 'ASIA' | 'ROLLOVER';
+    label: string;
+    liquidity: 'PRIME' | 'HIGH' | 'MODERATE' | 'LOW';
+    volatilityState: 'EXPANDING' | 'NORMAL' | 'DEAD_CHOP';
+    atrRatio: number;
+    detail: string;
+  };
+  newsGate?: {
+    status: 'CLEAR' | 'CAUTION' | 'BLACKOUT';
+    highImpactActive: boolean;
+    noTradeWindow: boolean;
+    sentimentScore: number;
+    reason: string;
+  };
+  diamondAudit?: {
+    lookbackBars: number;
+    forwardBars: number;
+    confirmedTotal: number;
+    confirmedFollowThroughPct: number;
+    confirmedAvgMoveAtr: number;
+    blockedTotal: number;
+    blockedFollowThroughPct: number;
+    blockedAvgMoveAtr: number;
+    edgeDeltaPct: number;
+    note: string;
+  };
+  tradeMap?: {
+    bias: 'LONG' | 'SHORT' | 'WAIT';
+    entryZoneLow: number;
+    entryZoneHigh: number;
+    stopLoss: number;
+    tp1: number;
+    tp2: number;
+    tp3: number;
+    rrToTp2: number;
+    riskAtrMultiple: number;
+  };
   rules: FiveRuleItem[];
   bars: FiveRuleChartBar[];
   updatedAt: number;
