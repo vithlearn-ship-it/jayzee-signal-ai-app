@@ -272,3 +272,64 @@ test('deep 5-rule gates enforce HTF alignment, session liquidity, news blackout,
   assert.equal(blackoutReport.newsGate?.status, 'BLACKOUT');
   assert.equal(blackoutReport.verdict, 'WAIT', 'News blackout must suppress BUY_BIG');
 });
+
+test('M5 anti-fakeout shield blocks repainting on last 3 bars and triggers NOISE_LOCKOUT on OP whipsaw or spike', async () => {
+  const { buildFiveRuleSystem } = await import('../src/lib/five-rule-system.ts');
+  const baseTime = Date.UTC(2026, 5, 1, 12, 0);
+
+  // 1) Clean M5 trend: last 3 bars must never carry a Diamond marker (7-bar closed fractal)
+  const cleanM5: Candle[] = Array.from({ length: 120 }, (_, i) => {
+    const close = 3600 + i * 0.45 + Math.sin(i * 0.45) * 0.8;
+    const open = close - 0.35;
+    return {
+      time: baseTime + i * 5 * 60 * 1000,
+      open,
+      high: Math.max(open, close) + 0.5,
+      low: Math.min(open, close) - 0.4,
+      close,
+      volume: 120 + (i % 8) * 10,
+    };
+  });
+  const cleanReport = buildFiveRuleSystem(cleanM5, 'XAUUSD', cleanM5[cleanM5.length - 1].close, 20, 'M5');
+  assert.equal(cleanReport.m5Guard?.active, true);
+  assert.equal(cleanReport.m5Guard?.checks.length, 7);
+  assert.equal(cleanReport.bars[cleanReport.bars.length - 1].diamondMarker, null, 'M5 bar 0 must never repaint');
+  assert.equal(cleanReport.bars[cleanReport.bars.length - 2].diamondMarker, null, 'M5 bar -1 must never repaint');
+  assert.equal(cleanReport.bars[cleanReport.bars.length - 3].diamondMarker, null, 'M5 bar -2 must never repaint');
+
+  // 2) Choppy OP whipsaw on M5 (>= 4 crosses in last 20 bars) must trigger NOISE_LOCKOUT & WAIT
+  const choppyM5: Candle[] = Array.from({ length: 90 }, (_, i) => {
+    const swing = i >= 65 ? (i % 2 === 0 ? 3.5 : -3.5) : i * 0.05;
+    const close = 3620 + swing;
+    const open = 3620 - swing * 0.5;
+    return {
+      time: baseTime + i * 5 * 60 * 1000,
+      open,
+      high: Math.max(open, close) + 1.2,
+      low: Math.min(open, close) - 1.2,
+      close,
+      volume: 110,
+    };
+  });
+  const choppyReport = buildFiveRuleSystem(choppyM5, 'XAUUSD', choppyM5[choppyM5.length - 1].close, 15, 'M5');
+  assert.ok((choppyReport.m5Guard?.opCrossings20 ?? 0) >= 4, `Expected >=4 OP crosses, got ${choppyReport.m5Guard?.opCrossings20}`);
+  assert.equal(choppyReport.m5Guard?.status, 'NOISE_LOCKOUT');
+  assert.equal(choppyReport.verdict, 'WAIT');
+
+  // 3) Parabolic spike exhaustion (>= 2.2x ATR) on M5 must trigger spikeDetected & NOISE_LOCKOUT
+  const spikeM5 = cleanM5.map((c) => ({ ...c }));
+  const lastIdx = spikeM5.length - 1;
+  spikeM5[lastIdx] = {
+    ...spikeM5[lastIdx],
+    open: spikeM5[lastIdx].open,
+    high: spikeM5[lastIdx].open + 16,
+    low: spikeM5[lastIdx].open - 2,
+    close: spikeM5[lastIdx].open + 14,
+    volume: 420,
+  };
+  const spikeReport = buildFiveRuleSystem(spikeM5, 'XAUUSD', spikeM5[lastIdx].close, 25, 'M5');
+  assert.equal(spikeReport.m5Guard?.spikeDetected, true);
+  assert.equal(spikeReport.m5Guard?.status, 'NOISE_LOCKOUT');
+  assert.equal(spikeReport.verdict, 'WAIT');
+});
+

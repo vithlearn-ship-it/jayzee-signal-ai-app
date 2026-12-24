@@ -540,23 +540,35 @@ export function buildFiveRuleSystem(
         ? 'AMBER'
         : 'BLUE';
 
-    // Non-repainting 5-bar fractal Diamond engine (requires 2 CLOSED bars on right: i <= length - 3)
+    // Adaptive non-repainting closed fractal Diamond engine:
+    // M5 uses stricter 7-bar fractal (3 CLOSED bars on right), higher ATR prominence, and 8-bar spacing!
+    const isM5Mode = timeframe === 'M5';
+    const minRightClosed = isM5Mode ? 3 : 2;
+    const minLeftBars = isM5Mode ? 3 : 2;
+    const minSpacing = isM5Mode ? 8 : 5;
+    const minPromAtr = isM5Mode ? 0.62 : 0.42;
+    const minPromHardAtr = isM5Mode ? 0.5 : 0.35;
+    const minScore = isM5Mode ? 72 : 65;
+
     let diamondMarker: 'BULL' | 'BEAR' | null = null;
     let diamondRejected: 'BULL' | 'BEAR' | null = null;
     let diamondScore: number | undefined;
     let diamondReason: string | undefined;
 
-    if (i >= 4 && i <= candles.length - 3) {
+    if (i >= minLeftBars + 2 && i <= candles.length - 1 - minRightClosed) {
+      const bM3 = candles[i - 3];
       const bM2 = candles[i - 2];
       const bM1 = candles[i - 1];
       const bP1 = candles[i + 1];
       const bP2 = candles[i + 2];
+      const bP3 = candles[i + 3] ?? bP2;
 
       const isRawSwingLow =
         bar.low <= bM2.low &&
         bar.low <= bM1.low &&
         bar.low <= bP1.low &&
         bar.low <= bP2.low &&
+        (!isM5Mode || (bar.low <= bM3.low && bar.low <= bP3.low)) &&
         (bar.low < bM1.low || bar.low < bP1.low);
 
       const isRawSwingHigh =
@@ -564,21 +576,24 @@ export function buildFiveRuleSystem(
         bar.high >= bM1.high &&
         bar.high >= bP1.high &&
         bar.high >= bP2.high &&
+        (!isM5Mode || (bar.high >= bM3.high && bar.high >= bP3.high)) &&
         (bar.high > bM1.high || bar.high > bP1.high);
 
       if (isRawSwingLow) {
-        const bounceMove = Math.max(bP1.close, bP2.close) - bar.low;
+        const confirmBar = isM5Mode ? bP3 : bP2;
+        const bounceMove = Math.max(bP1.close, bP2.close, confirmBar.close) - bar.low;
         const barRange = Math.max(bar.high - bar.low, 1e-6);
         const lowerWickRatio = (Math.min(bar.open, bar.close) - bar.low) / barRange;
         const flowRecovering = smoothKsi[i + 1] > smoothKsi[i] || ksiNormalized >= -18;
-        const closeConfirmed = bP2.close > bar.low + barRange * 0.55 && bP2.close >= bP1.open;
-        const volOk = !hasRealVolume || Math.max(bar.volume, bP1.volume) >= avgVolume * 0.82;
-        const spacedOk = i - lastConfirmedBullIdx >= 5;
+        const closeConfirmed =
+          confirmBar.close > bar.low + barRange * 0.55 && confirmBar.close >= bP1.open;
+        const volOk = !hasRealVolume || Math.max(bar.volume, bP1.volume) >= avgVolume * 0.85;
+        const spacedOk = i - lastConfirmedBullIdx >= minSpacing;
         const trendOk = bar.close >= (ma30Series[i] ?? bar.close) || bullMaCount >= 5;
 
         let score = 0;
         const fails: string[] = [];
-        if (bounceMove >= atr * 0.42) score += 25;
+        if (bounceMove >= atr * minPromAtr) score += 25;
         else fails.push('weak bounce');
         if (closeConfirmed) score += 25;
         else fails.push('no close confirm');
@@ -590,31 +605,33 @@ export function buildFiveRuleSystem(
         else fails.push('against trend');
 
         diamondScore = score;
-        if (spacedOk && score >= 65 && bounceMove >= atr * 0.35 && closeConfirmed) {
+        if (spacedOk && score >= minScore && bounceMove >= atr * minPromHardAtr && closeConfirmed) {
           diamondMarker = 'BULL';
           lastConfirmedBullIdx = i;
           confirmedCount += 1;
-          diamondReason = `Confirmed BULL (${score}%): closed bounce + flow`;
+          diamondReason = `Confirmed${isM5Mode ? ' M5' : ''} BULL (${score}%): closed bounce + flow`;
         } else {
           diamondRejected = 'BULL';
           filteredFakeCount += 1;
           diamondReason = !spacedOk
-            ? 'Filtered fake: too close to prior Diamond'
+            ? `Filtered fake: <${minSpacing}-bar cooldown`
             : `Filtered fake (${score}%): ${fails.slice(0, 2).join(', ') || 'chop'}`;
         }
       } else if (isRawSwingHigh) {
-        const dropMove = bar.high - Math.min(bP1.close, bP2.close);
+        const confirmBar = isM5Mode ? bP3 : bP2;
+        const dropMove = bar.high - Math.min(bP1.close, bP2.close, confirmBar.close);
         const barRange = Math.max(bar.high - bar.low, 1e-6);
         const upperWickRatio = (bar.high - Math.max(bar.open, bar.close)) / barRange;
         const flowFading = smoothKsi[i + 1] < smoothKsi[i] || ksiNormalized <= 18;
-        const closeConfirmed = bP2.close < bar.high - barRange * 0.55 && bP2.close <= bP1.open;
-        const volOk = !hasRealVolume || Math.max(bar.volume, bP1.volume) >= avgVolume * 0.82;
-        const spacedOk = i - lastConfirmedBearIdx >= 5;
+        const closeConfirmed =
+          confirmBar.close < bar.high - barRange * 0.55 && confirmBar.close <= bP1.open;
+        const volOk = !hasRealVolume || Math.max(bar.volume, bP1.volume) >= avgVolume * 0.85;
+        const spacedOk = i - lastConfirmedBearIdx >= minSpacing;
         const trendOk = bar.close <= (ma30Series[i] ?? bar.close) || bullMaCount <= 5;
 
         let score = 0;
         const fails: string[] = [];
-        if (dropMove >= atr * 0.42) score += 25;
+        if (dropMove >= atr * minPromAtr) score += 25;
         else fails.push('weak drop');
         if (closeConfirmed) score += 25;
         else fails.push('no close confirm');
@@ -626,16 +643,16 @@ export function buildFiveRuleSystem(
         else fails.push('against trend');
 
         diamondScore = score;
-        if (spacedOk && score >= 65 && dropMove >= atr * 0.35 && closeConfirmed) {
+        if (spacedOk && score >= minScore && dropMove >= atr * minPromHardAtr && closeConfirmed) {
           diamondMarker = 'BEAR';
           lastConfirmedBearIdx = i;
           confirmedCount += 1;
-          diamondReason = `Confirmed BEAR (${score}%): closed rejection + flow`;
+          diamondReason = `Confirmed${isM5Mode ? ' M5' : ''} BEAR (${score}%): closed rejection + flow`;
         } else {
           diamondRejected = 'BEAR';
           filteredFakeCount += 1;
           diamondReason = !spacedOk
-            ? 'Filtered fake: too close to prior Diamond'
+            ? `Filtered fake: <${minSpacing}-bar cooldown`
             : `Filtered fake (${score}%): ${fails.slice(0, 2).join(', ') || 'chop'}`;
         }
       }
@@ -1055,11 +1072,159 @@ export function buildFiveRuleSystem(
     riskAtrMultiple,
   };
 
+  // --- DEDICATED 7-POINT M5 ANTI-FAKEOUT SHIELD ---
+  const isM5 = timeframe === 'M5';
+  const last20 = candles.slice(Math.max(0, candles.length - 21), candles.length - 1);
+  let opCrossings20 = 0;
+  for (let i = 1; i < last20.length; i++) {
+    const prevAbove = last20[i - 1].close >= opPrice;
+    const currAbove = last20[i].close >= opPrice;
+    if (prevAbove !== currAbove) opCrossings20 += 1;
+  }
+
+  const last6Closed = candles.slice(Math.max(0, candles.length - 7), candles.length - 1);
+  const avgBodyEff =
+    last6Closed.reduce((s, b) => {
+      const r = Math.max(b.high - b.low, 1e-6);
+      return s + Math.abs(b.close - b.open) / r;
+    }, 0) / Math.max(last6Closed.length, 1);
+  const bodyEfficiencyPct = Math.round(avgBodyEff * 100);
+
+  const cMinus2 = candles[candles.length - 2] ?? lastBar;
+  const cMinus3 = candles[candles.length - 3] ?? cMinus2;
+  const twoCloseConfirmed =
+    (cMinus2.close > opPrice && cMinus3.close > opPrice) ||
+    (cMinus2.close < opPrice && cMinus3.close < opPrice);
+
+  // Resampled M15 micro-HTF bias (3 × M5 = M15)
+  const m15Bars = isM5 ? resampleCandles(candles, 3) : [];
+  let m15Bias: 'BULLISH' | 'BEARISH' | 'NEUTRAL' = htfBias;
+  if (isM5 && m15Bars.length >= 8) {
+    const m15Closes = m15Bars.map((b) => b.close);
+    const m15Ema = calcEMASeries(m15Closes, Math.min(12, Math.max(4, m15Closes.length - 1)));
+    const lastE = m15Ema[m15Ema.length - 1] ?? safeSpot;
+    const prevE = m15Ema[Math.max(0, m15Ema.length - 3)] ?? lastE;
+    if (safeSpot > lastE && lastE >= prevE) m15Bias = 'BULLISH';
+    else if (safeSpot < lastE && lastE <= prevE) m15Bias = 'BEARISH';
+    else m15Bias = 'NEUTRAL';
+  }
+
+  const spikeDetected = lastBar.high - lastBar.low >= atr * 2.2 || prevClosedBar.high - prevClosedBar.low >= atr * 2.35;
+  const sessionSafe = !(symbol === 'XAUUSD' && (sessionGate.session === 'ASIA' || sessionGate.session === 'ROLLOVER'));
+  const m15Aligned =
+    activeDirection === 'NONE'
+      ? false
+      : (activeDirection === 'BULL' && m15Bias === 'BULLISH') ||
+        (activeDirection === 'BEAR' && m15Bias === 'BEARISH');
+  const h1Aligned = htfAlignment === 'ALIGNED';
+
+  const m5Checks = [
+    {
+      label: 'OP Whipsaw Guard',
+      passed: opCrossings20 < 4,
+      value: `${opCrossings20} crosses`,
+      detail:
+        opCrossings20 < 4
+          ? 'Clean directional control over the last 20 closed bars.'
+          : 'Too many OP crosses in the last 20 bars — choppy whipsaw range.',
+    },
+    {
+      label: '2-Bar Close Confirm',
+      passed: twoCloseConfirmed,
+      value: twoCloseConfirmed ? 'CONFIRMED' : '1-BAR ONLY',
+      detail: twoCloseConfirmed
+        ? 'Last 2 closed candles agree on the same side of OP.'
+        : 'Wait for a second consecutive closed candle to filter stop-hunts.',
+    },
+    {
+      label: 'Body / Wick Quality',
+      passed: bodyEfficiencyPct >= 36,
+      value: `${bodyEfficiencyPct}%`,
+      detail:
+        bodyEfficiencyPct >= 36
+          ? 'Healthy directional candle bodies vs wick noise.'
+          : 'Wick-heavy doji tape — elevated M5 fakeout risk.',
+    },
+    {
+      label: isM5 ? 'M15 Micro-Trend Sync' : 'HTF Trend Sync',
+      passed: m15Aligned,
+      value: m15Bias,
+      detail: m15Aligned
+        ? 'Immediate higher-horizon structure confirms direction.'
+        : 'M5 signal lacks immediate M15 directional alignment.',
+    },
+    {
+      label: `${targetTf} Macro Sync`,
+      passed: h1Aligned,
+      value: htfTrend,
+      detail: h1Aligned
+        ? `${targetTf} trend supports entries without fighting macro flow.`
+        : `Wait or cut size when fighting ${targetTf} ${htfTrend}.`,
+    },
+    {
+      label: 'Session Spread Guard',
+      passed: sessionSafe,
+      value: sessionGate.liquidity,
+      detail: sessionSafe
+        ? `${sessionGate.label} liquidity supports clean M5 execution.`
+        : 'Low-liquidity Asia/Rollover window widens XAUUSD M5 spread spikes.',
+    },
+    {
+      label: 'No Spike Exhaustion',
+      passed: !spikeDetected,
+      value: spikeDetected ? 'SPIKE!' : 'NORMAL',
+      detail: spikeDetected
+        ? 'Parabolic spike candle (≥ 2.2× ATR) — do not chase, wait pullback.'
+        : 'Candle ranges remain orderly and non-exhausted.',
+    },
+  ];
+
+  const m5Passed = m5Checks.filter((c) => c.passed).length;
+  const m5Score = Math.round((m5Passed / m5Checks.length) * 100);
+  const m5Status: 'ARMED_CLEAN' | 'SELECTIVE' | 'NOISE_LOCKOUT' =
+    isM5 && (opCrossings20 >= 4 || spikeDetected || m5Passed <= 3)
+      ? 'NOISE_LOCKOUT'
+      : m5Passed >= 6
+      ? 'ARMED_CLEAN'
+      : 'SELECTIVE';
+
+  const m5Guard: NonNullable<FiveRuleSystemReport['m5Guard']> = {
+    active: isM5,
+    status: m5Status,
+    score: m5Score,
+    passedCount: m5Passed,
+    totalChecks: m5Checks.length,
+    opCrossings20,
+    bodyEfficiencyPct,
+    m15Bias,
+    h1Bias: htfBias,
+    twoCloseConfirmed,
+    spikeDetected,
+    summary: isM5
+      ? m5Status === 'NOISE_LOCKOUT'
+        ? `M5 Noise Lockout (${m5Passed}/7): high fakeout risk detected — BIG entries suppressed to WAIT.`
+        : m5Status === 'ARMED_CLEAN'
+        ? `M5 Shield Armed (${m5Passed}/7): clean directional tape with 7-bar closed-fractal Diamonds.`
+        : `M5 Selective (${m5Passed}/7): enter only on clean retest with half risk.`
+      : `M5 Shield ready (currently viewing ${timeframe ?? 'base'} — ${m5Passed}/7 noise checks clean).`,
+    checks: m5Checks,
+  };
+
+  if (isM5 && m5Status === 'NOISE_LOCKOUT' && verdict !== 'WAIT') {
+    verdict = 'WAIT';
+    headline = `M5 Noise Lockout (${m5Passed}/7) — Avoiding Fakeout`;
+    explanation = m5Guard.summary;
+    warnings.push(m5Guard.summary);
+  } else if (isM5 && m5Status === 'NOISE_LOCKOUT') {
+    warnings.push(m5Guard.summary);
+  }
+
   const alignedCount = Math.max(bullCount, bearCount);
   const trapPenalty = bullTrap || bearTrap ? 18 : 0;
   const htfAdj = htfAlignment === 'ALIGNED' ? 6 : htfAlignment === 'COUNTER_TREND' ? -10 : 0;
   const sessionAdj = sessionGate.liquidity === 'PRIME' ? 4 : sessionGate.volatilityState === 'DEAD_CHOP' ? -6 : 0;
   const newsPenalty = newsBlackout ? 20 : newsCaution ? 6 : 0;
+  const m5Penalty = isM5 && m5Status === 'NOISE_LOCKOUT' ? 16 : isM5 && m5Status === 'SELECTIVE' ? 5 : 0;
   const confidence = clamp(
     Math.round(
       alignedCount * 15 +
@@ -1069,7 +1234,8 @@ export function buildFiveRuleSystem(
         trapPenalty +
         htfAdj +
         sessionAdj -
-        newsPenalty
+        newsPenalty -
+        m5Penalty
     ),
     15,
     97
@@ -1133,6 +1299,7 @@ export function buildFiveRuleSystem(
     newsGate,
     diamondAudit,
     tradeMap,
+    m5Guard,
     rules,
     bars,
     updatedAt: Date.now(),

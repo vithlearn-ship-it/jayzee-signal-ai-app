@@ -242,12 +242,12 @@ export function OPTerminalPage({
               onClick={() =>
                 setViewMode((prev) => (prev === sym ? 'dual_stack' : sym))
               }
-              className={`flex flex-wrap items-center justify-between gap-3 rounded-xl border px-4 py-3 text-left transition-colors cursor-pointer ${
+              className={`relative overflow-hidden flex flex-wrap items-center justify-between gap-3 rounded-xl border px-4 py-3.5 text-left transition-all duration-200 cursor-pointer ${
                 isFocused
                   ? sym === 'XAUUSD'
-                    ? 'border-amber-400/50 bg-amber-400/[0.06]'
-                    : 'border-orange-500/50 bg-orange-500/[0.06]'
-                  : 'border-white/[0.08] bg-[#11151B] hover:border-white/[0.16]'
+                    ? 'border-amber-400/50 bg-[radial-gradient(ellipse_at_top_left,rgba(251,191,36,0.11),#11151B_72%)]'
+                    : 'border-orange-500/50 bg-[radial-gradient(ellipse_at_top_left,rgba(249,115,22,0.11),#11151B_72%)]'
+                  : 'border-white/[0.08] bg-[#11151B] hover:border-white/[0.18] hover:bg-[#141921]'
               }`}
             >
               <div className="min-w-0">
@@ -299,6 +299,25 @@ export function OPTerminalPage({
                     ? 'Loading API...'
                     : 'Waiting for feed'}
                 </div>
+                {timeframe === 'M5' && report?.m5Guard && (
+                  <div
+                    className={`mt-0.5 text-[10px] font-semibold ${
+                      report.m5Guard.status === 'NOISE_LOCKOUT'
+                        ? 'text-rose-400'
+                        : report.m5Guard.status === 'ARMED_CLEAN'
+                        ? 'text-emerald-400'
+                        : 'text-amber-400'
+                    }`}
+                  >
+                    M5 Shield:{' '}
+                    {report.m5Guard.status === 'NOISE_LOCKOUT'
+                      ? 'LOCKOUT'
+                      : report.m5Guard.status === 'ARMED_CLEAN'
+                      ? 'ARMED'
+                      : 'SELECTIVE'}{' '}
+                    ({report.m5Guard.passedCount}/{report.m5Guard.totalChecks})
+                  </div>
+                )}
               </div>
             </button>
           );

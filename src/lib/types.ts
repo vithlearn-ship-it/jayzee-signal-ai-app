@@ -619,6 +619,26 @@ export interface FiveRuleSystemReport {
     rrToTp2: number;
     riskAtrMultiple: number;
   };
+  m5Guard?: {
+    active: boolean;
+    status: 'ARMED_CLEAN' | 'SELECTIVE' | 'NOISE_LOCKOUT';
+    score: number; // 0..100
+    passedCount: number;
+    totalChecks: number;
+    opCrossings20: number;
+    bodyEfficiencyPct: number;
+    m15Bias: 'BULLISH' | 'BEARISH' | 'NEUTRAL';
+    h1Bias: 'BULLISH' | 'BEARISH' | 'NEUTRAL';
+    twoCloseConfirmed: boolean;
+    spikeDetected: boolean;
+    summary: string;
+    checks: Array<{
+      label: string;
+      passed: boolean;
+      value: string;
+      detail: string;
+    }>;
+  };
   rules: FiveRuleItem[];
   bars: FiveRuleChartBar[];
   updatedAt: number;

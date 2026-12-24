@@ -9,11 +9,12 @@ import {
   Maximize2,
   Minus,
   Newspaper,
+  ShieldAlert,
   ShieldCheck,
   TrendingUp,
   XCircle,
 } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type {
   FiveRuleSystemReport,
   FiveRuleVerdict,
@@ -38,6 +39,7 @@ function verdictStyle(verdict: FiveRuleVerdict) {
         accent: 'text-emerald-400',
         border: 'border-emerald-500/35',
         topBar: 'from-emerald-400 via-yellow-300 to-emerald-500/40',
+        glow: 'bg-[radial-gradient(ellipse_at_top_right,rgba(16,185,129,0.11),transparent_62%)]',
         Icon: ArrowUpRight,
       };
     case 'SELL_BIG':
@@ -46,6 +48,7 @@ function verdictStyle(verdict: FiveRuleVerdict) {
         accent: 'text-rose-400',
         border: 'border-rose-500/35',
         topBar: 'from-rose-500 via-amber-400 to-rose-500/40',
+        glow: 'bg-[radial-gradient(ellipse_at_top_right,rgba(244,63,94,0.11),transparent_62%)]',
         Icon: ArrowDownRight,
       };
     case 'BUY_SETUP':
@@ -54,6 +57,7 @@ function verdictStyle(verdict: FiveRuleVerdict) {
         accent: 'text-yellow-300',
         border: 'border-yellow-400/25',
         topBar: 'from-yellow-400/80 via-emerald-400/60 to-transparent',
+        glow: 'bg-[radial-gradient(ellipse_at_top_right,rgba(250,204,21,0.08),transparent_62%)]',
         Icon: ArrowUpRight,
       };
     case 'SELL_SETUP':
@@ -62,6 +66,7 @@ function verdictStyle(verdict: FiveRuleVerdict) {
         accent: 'text-rose-300',
         border: 'border-rose-400/25',
         topBar: 'from-rose-400/80 via-orange-400/60 to-transparent',
+        glow: 'bg-[radial-gradient(ellipse_at_top_right,rgba(251,113,133,0.08),transparent_62%)]',
         Icon: ArrowDownRight,
       };
     default:
@@ -70,6 +75,7 @@ function verdictStyle(verdict: FiveRuleVerdict) {
         accent: 'text-sky-400',
         border: 'border-white/[0.1]',
         topBar: 'from-sky-400/50 via-slate-500/40 to-transparent',
+        glow: 'bg-[radial-gradient(ellipse_at_top_right,rgba(56,189,248,0.07),transparent_62%)]',
         Icon: Minus,
       };
   }
@@ -107,7 +113,13 @@ export function FiveRuleSystemPanel({
   onOpenTerminal?: () => void;
 }) {
   const [selectedId, setSelectedId] = useState<'01' | '02' | '03' | '04' | '05'>('01');
-  const [studyTab, setStudyTab] = useState<'rule' | 'gates' | 'audit'>('rule');
+  const [studyTab, setStudyTab] = useState<'rule' | 'm5' | 'gates' | 'audit'>(
+    timeframe === 'M5' ? 'm5' : 'rule'
+  );
+
+  useEffect(() => {
+    setStudyTab(timeframe === 'M5' ? 'm5' : 'rule');
+  }, [timeframe]);
 
   if (!report || report.rules.length === 0) return null;
 
@@ -134,11 +146,12 @@ export function FiveRuleSystemPanel({
 
   return (
     <section
-      className={`relative overflow-hidden rounded-xl border ${meta.border} bg-[#11151B] shadow-[0_18px_50px_-28px_rgba(0,0,0,0.85)]`}
+      className={`relative overflow-hidden rounded-xl border ${meta.border} bg-[#11151B] shadow-[0_22px_60px_-28px_rgba(0,0,0,0.9)] transition-colors`}
     >
-      <div className={`h-0.5 w-full bg-gradient-to-r ${meta.topBar}`} />
+      <div className={`pointer-events-none absolute inset-x-0 top-0 h-44 ${meta.glow}`} />
+      <div className={`relative h-0.5 w-full bg-gradient-to-r ${meta.topBar}`} />
 
-      <div className="p-4 sm:p-5 space-y-4">
+      <div className="relative p-4 sm:p-5 space-y-4">
         {/* Top Unified Banner */}
         <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between border-b border-white/[0.07] pb-4">
           <div className="space-y-1 min-w-0">
@@ -404,12 +417,13 @@ export function FiveRuleSystemPanel({
           </div>
         )}
 
-        {/* Deep Study Drawer: 3 Tabs (Rule Breakdown / HTF·Session·News Gates / Diamond Audit) */}
+        {/* Deep Study Drawer: 4 Tabs (Rule Breakdown / M5 Shield / HTF·Session·News Gates / Diamond Audit) */}
         <div className="rounded-lg border border-white/[0.08] bg-[#0B0E14] overflow-hidden">
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.06] bg-[#090B0E] px-3 py-2">
             <div className="flex flex-wrap items-center gap-1">
               {[
                 { id: 'rule' as const, label: 'Rule Deep Study' },
+                { id: 'm5' as const, label: timeframe === 'M5' ? 'M5 Shield (Active)' : 'M5 Shield' },
                 { id: 'gates' as const, label: 'HTF · Session · News' },
                 { id: 'audit' as const, label: 'Diamond Audit' },
               ].map((t) => (
@@ -419,7 +433,9 @@ export function FiveRuleSystemPanel({
                   onClick={() => setStudyTab(t.id)}
                   className={`rounded-md px-3 py-1 text-[11px] font-semibold transition-colors cursor-pointer ${
                     studyTab === t.id
-                      ? 'bg-amber-400 text-neutral-950'
+                      ? t.id === 'm5' && report.m5Guard?.status === 'NOISE_LOCKOUT'
+                        ? 'bg-rose-500 text-white'
+                        : 'bg-amber-400 text-neutral-950'
                       : 'text-slate-400 hover:text-white hover:bg-white/[0.04]'
                   }`}
                 >
@@ -428,8 +444,27 @@ export function FiveRuleSystemPanel({
               ))}
             </div>
 
-            {/* Compact Live Gate Status Strip */}
+            {/* Compact Live Gate Status Strip (zero-pill unboxed readouts) */}
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-[10px]">
+              {report.m5Guard && (
+                <span
+                  className={
+                    report.m5Guard.status === 'NOISE_LOCKOUT'
+                      ? 'text-rose-400 font-bold'
+                      : report.m5Guard.status === 'ARMED_CLEAN'
+                      ? 'text-emerald-400'
+                      : 'text-amber-400'
+                  }
+                >
+                  M5:{' '}
+                  {report.m5Guard.status === 'NOISE_LOCKOUT'
+                    ? 'LOCKOUT'
+                    : report.m5Guard.status === 'ARMED_CLEAN'
+                    ? 'ARMED'
+                    : 'SELECTIVE'}{' '}
+                  ({report.m5Guard.passedCount}/{report.m5Guard.totalChecks})
+                </span>
+              )}
               {report.htfGate && (
                 <span
                   className={
@@ -522,6 +557,132 @@ export function FiveRuleSystemPanel({
                   </div>
                 )}
               </>
+            )}
+
+            {studyTab === 'm5' && report.m5Guard && (
+              <div className="space-y-4">
+                <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between border-b border-white/[0.06] pb-3.5">
+                  <div className="space-y-1 min-w-0">
+                    <div className="flex flex-wrap items-center gap-2 text-xs">
+                      {report.m5Guard.status === 'NOISE_LOCKOUT' ? (
+                        <ShieldAlert className="h-4 w-4 text-rose-400 shrink-0" />
+                      ) : (
+                        <ShieldCheck
+                          className={`h-4 w-4 shrink-0 ${
+                            report.m5Guard.status === 'ARMED_CLEAN'
+                              ? 'text-emerald-400'
+                              : 'text-amber-400'
+                          }`}
+                        />
+                      )}
+                      <span className="font-display text-sm font-bold text-white">
+                        M5 Anti-Fakeout Shield
+                      </span>
+                      <span className="text-slate-600">·</span>
+                      <span
+                        className={`font-mono text-[11px] font-bold ${
+                          report.m5Guard.status === 'NOISE_LOCKOUT'
+                            ? 'text-rose-400'
+                            : report.m5Guard.status === 'ARMED_CLEAN'
+                            ? 'text-emerald-400'
+                            : 'text-amber-400'
+                        }`}
+                      >
+                        {report.m5Guard.status.replace('_', ' ')} ({report.m5Guard.passedCount}/
+                        {report.m5Guard.totalChecks})
+                      </span>
+                    </div>
+                    <p className="text-xs text-slate-300 leading-relaxed">
+                      {report.m5Guard.summary}
+                    </p>
+                  </div>
+
+                  {/* Summary Metrics (hairline strip, no nested boxes) */}
+                  <div className="grid grid-cols-2 sm:flex sm:items-center gap-x-5 gap-y-2 shrink-0 font-mono tabular-nums text-[11px] sm:border-l sm:border-white/[0.08] sm:pl-5">
+                    <div>
+                      <div className="font-sans text-[10px] text-slate-400">OP Crosses</div>
+                      <div
+                        className={`font-bold ${
+                          report.m5Guard.opCrossings20 >= 4 ? 'text-rose-400' : 'text-emerald-400'
+                        }`}
+                      >
+                        {report.m5Guard.opCrossings20} / 20
+                      </div>
+                    </div>
+                    <div>
+                      <div className="font-sans text-[10px] text-slate-400">Body Eff</div>
+                      <div
+                        className={`font-bold ${
+                          report.m5Guard.bodyEfficiencyPct >= 36
+                            ? 'text-emerald-400'
+                            : 'text-amber-400'
+                        }`}
+                      >
+                        {report.m5Guard.bodyEfficiencyPct}%
+                      </div>
+                    </div>
+                    <div>
+                      <div className="font-sans text-[10px] text-slate-400">M15 Bias</div>
+                      <div
+                        className={`font-bold ${
+                          report.m5Guard.m15Bias === 'BULLISH'
+                            ? 'text-emerald-400'
+                            : report.m5Guard.m15Bias === 'BEARISH'
+                            ? 'text-rose-400'
+                            : 'text-slate-300'
+                        }`}
+                      >
+                        {report.m5Guard.m15Bias}
+                      </div>
+                    </div>
+                    <div>
+                      <div className="font-sans text-[10px] text-slate-400">H1 Bias</div>
+                      <div
+                        className={`font-bold ${
+                          report.m5Guard.h1Bias === 'BULLISH'
+                            ? 'text-emerald-400'
+                            : report.m5Guard.h1Bias === 'BEARISH'
+                            ? 'text-rose-400'
+                            : 'text-slate-300'
+                        }`}
+                      >
+                        {report.m5Guard.h1Bias}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                {/* 7-Point M5 Anti-Fakeout Checklist Grid */}
+                <div className="grid gap-x-6 gap-y-2.5 sm:grid-cols-2 lg:grid-cols-3">
+                  {report.m5Guard.checks.map((chk) => (
+                    <div
+                      key={chk.label}
+                      className="flex items-start gap-2.5 border-b border-white/[0.06] pb-2.5"
+                    >
+                      {chk.passed ? (
+                        <CheckCircle2 className="h-4 w-4 text-emerald-400 shrink-0 mt-0.5" />
+                      ) : (
+                        <XCircle className="h-4 w-4 text-rose-400 shrink-0 mt-0.5" />
+                      )}
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center justify-between gap-2 text-[11px]">
+                          <span className="font-semibold text-white truncate">{chk.label}</span>
+                          <span
+                            className={`font-mono text-[10px] font-bold shrink-0 ${
+                              chk.passed ? 'text-emerald-400' : 'text-rose-400'
+                            }`}
+                          >
+                            {chk.value}
+                          </span>
+                        </div>
+                        <p className="mt-0.5 text-[10.5px] text-slate-400 leading-snug">
+                          {chk.detail}
+                        </p>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
             )}
 
             {studyTab === 'gates' && (

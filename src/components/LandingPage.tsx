@@ -58,10 +58,20 @@ export function LandingPage({
                 <button
                   type="button"
                   onClick={() => openDesk('XAUUSD')}
-                  className="inline-flex items-center gap-2 rounded-lg bg-amber-400 px-6 py-3 text-sm font-semibold text-neutral-950 transition-colors hover:bg-amber-300 cursor-pointer whitespace-nowrap"
+                  className="inline-flex items-center gap-2 rounded-lg bg-amber-400 px-6 py-3 text-sm font-semibold text-neutral-950 transition-all hover:bg-amber-300 shadow-[0_10px_28px_-10px_rgba(251,191,36,0.55)] cursor-pointer whitespace-nowrap"
                 >
                   Open Live Trading Desk
                   <ArrowRight className="h-4 w-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onNavigate('op_terminal');
+                    window.scrollTo({ top: 0, behavior: 'smooth' });
+                  }}
+                  className="inline-flex items-center gap-2 rounded-lg border border-amber-400/30 bg-amber-400/[0.06] px-5 py-3 text-sm font-medium text-amber-200 transition-colors hover:bg-amber-400/[0.14] hover:text-white cursor-pointer whitespace-nowrap"
+                >
+                  5-Rule Live Chart
                 </button>
                 <button
                   type="button"
@@ -71,7 +81,7 @@ export function LandingPage({
                   }}
                   className="inline-flex items-center gap-2 rounded-lg border border-white/15 bg-white/[0.03] px-5 py-3 text-sm font-medium text-white transition-colors hover:bg-white/[0.08] cursor-pointer whitespace-nowrap"
                 >
-                  Open 5 AI Modules
+                  5 AI Modules
                 </button>
               </div>
             </div>
@@ -234,6 +244,73 @@ export function LandingPage({
                 <ArrowRight className="h-4 w-4" />
               </button>
             </div>
+          </div>
+        </div>
+      </section>
+
+      {/* Unified 5-Rule System & M5 Anti-Fakeout Architecture */}
+      <section className="mx-auto max-w-[1440px] px-4 sm:px-6 lg:px-8 pb-8">
+        <div className="border-t border-white/[0.08] pt-14 space-y-10">
+          <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
+            <div className="max-w-2xl space-y-2">
+              <p className="font-mono text-xs uppercase tracking-widest text-amber-400">
+                Unified 5-Rule Engine · Real API Candles
+              </p>
+              <h2 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-white">
+                Engineered to filter M5 noise before you ever click buy or sell.
+              </h2>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                onNavigate('op_terminal');
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              }}
+              className="inline-flex items-center gap-2 text-sm font-semibold text-amber-400 hover:text-amber-300 transition-colors cursor-pointer shrink-0"
+            >
+              Launch 5-Rule Chart Terminal
+              <ArrowRight className="h-4 w-4" />
+            </button>
+          </div>
+
+          <div className="grid gap-x-8 gap-y-8 sm:grid-cols-2 lg:grid-cols-4 border-t border-white/[0.08] pt-8">
+            {[
+              {
+                step: '01',
+                title: 'Opening Price & KTR Ladder',
+                desc: 'UTC session OP anchor with ATR chop deadzone plus symmetric KTR+2 / KTR+1 / KTR-1 / KTR-2 intraday volatility targets.',
+              },
+              {
+                step: '02',
+                title: '10-MA Momentum & 30MA',
+                desc: 'Real-time yellow/red ribbon candles confirm institutional momentum direction while warning against overextended entries.',
+              },
+              {
+                step: '03',
+                title: 'MLP & Institutional Flow',
+                desc: 'Prior-day Mid-Level Price paired with KSI green/red order flow and Bullishness histogram to spot hidden divergences.',
+              },
+              {
+                step: '04',
+                title: 'M5 Shield & Diamond Filter',
+                desc: '7-bar closed-fractal Diamonds on M5 plus a 7-point Noise Lockout blocking OP whipsaws, wick traps, spikes, and macro news.',
+              },
+            ].map((item) => (
+              <div
+                key={item.step}
+                className="group space-y-2.5 border-b border-white/[0.06] pb-6 transition-colors hover:border-amber-400/35"
+              >
+                <div className="font-mono text-xs font-semibold text-amber-400/90 tabular-nums">
+                  {item.step}
+                </div>
+                <h3 className="font-display text-base font-bold text-white group-hover:text-amber-200 transition-colors">
+                  {item.title}
+                </h3>
+                <p className="text-xs sm:text-sm text-slate-400 leading-relaxed">
+                  {item.desc}
+                </p>
+              </div>
+            ))}
           </div>
         </div>
       </section>

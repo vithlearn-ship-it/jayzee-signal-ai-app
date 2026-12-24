@@ -37,7 +37,7 @@ export function TopBar({
   };
 
   return (
-    <header className="sticky top-0 z-40 border-b border-white/[0.08] bg-[#090B0E]/92 backdrop-blur-md">
+    <header className="sticky top-0 z-40 border-b border-white/[0.08] bg-[#090B0E]/88 backdrop-blur-md">
       <div className="mx-auto flex h-16 max-w-[1440px] items-center justify-between gap-8 px-4 sm:px-6 lg:px-8">
         {/* Zone 1: Brand Wordmark */}
         <button
@@ -51,7 +51,7 @@ export function TopBar({
           </span>
         </button>
 
-        {/* Zone 2: 5 clean single-line navigation links */}
+        {/* Zone 2: Clean single-line navigation links */}
         <nav
           aria-label="Primary navigation"
           className="hidden md:flex items-center gap-7 text-sm font-medium text-slate-400"
@@ -63,14 +63,18 @@ export function TopBar({
                 key={item.id}
                 type="button"
                 onClick={() => handleNav(item.id)}
-                className={`relative py-1 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                  active ? 'text-white' : 'hover:text-slate-200'
+                className={`group relative py-1 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  active ? 'text-white' : 'hover:text-slate-100'
                 }`}
               >
                 {item.label}
-                {active && (
-                  <span className="absolute inset-x-0 -bottom-[21px] h-[2px] bg-amber-400" />
-                )}
+                <span
+                  className={`absolute inset-x-0 -bottom-[21px] h-[2px] transition-all duration-200 ${
+                    active
+                      ? 'bg-amber-400 opacity-100 scale-x-100'
+                      : 'bg-amber-400/50 opacity-0 scale-x-50 group-hover:opacity-100 group-hover:scale-x-100'
+                  }`}
+                />
               </button>
             );
           })}

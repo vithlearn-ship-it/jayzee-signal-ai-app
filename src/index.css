@@ -23,13 +23,35 @@
     scroll-behavior: smooth;
   }
 
+  body {
+    min-height: 100vh;
+    background-color: #090b0e;
+    background-image:
+      radial-gradient(ellipse 68% 42% at 14% 0%, rgba(234, 179, 8, 0.055), transparent 60%),
+      radial-gradient(ellipse 56% 38% at 88% 8%, rgba(56, 189, 248, 0.045), transparent 58%);
+    background-attachment: fixed;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
   h1, h2, h3, h4 {
     font-family: var(--font-display);
     text-wrap: balance;
   }
 
+  :focus-visible {
+    outline: 2px solid rgba(251, 191, 36, 0.55);
+    outline-offset: 2px;
+  }
+
   .tabular-nums {
     font-variant-numeric: tabular-nums;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
   }
 }
 
