@@ -82,7 +82,28 @@ export function FiveRuleAssistant({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [mode, setMode] = useState<'quant' | 'llm'>('quant');
+  const [llmProvider, setLlmProvider] = useState<string>('none');
   const scrollRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    fetch('/api/ai/status')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d: { activeProvider?: string } | null) => {
+        if (!active || !d?.activeProvider) return;
+        setLlmProvider(d.activeProvider);
+        if (d.activeProvider !== 'none') {
+          setMode('llm');
+        }
+      })
+      .catch(() => {
+        // Leave default Live Quant mode active
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     if (scrollRef.current) {
@@ -111,7 +132,8 @@ export function FiveRuleAssistant({
     setLoading(true);
 
     try {
-      const res = await fetch('/api/five-rule/ask', {
+      const endpoint = mode === 'llm' ? '/api/five-rule/ask' : '/api/five-rule/quant-ask';
+      const res = await fetch(endpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -130,14 +152,21 @@ export function FiveRuleAssistant({
         error?: string;
       };
       if (!res.ok || !data.answer) {
-        throw new Error(data.error || 'Unable to get an answer from the AI Assistant.');
+        throw new Error(data.error || 'Unable to get an answer right now.');
       }
+
+      const engineTag =
+        data.provider === 'quant_engine'
+          ? 'Live Quant'
+          : data.provider
+          ? data.provider.toUpperCase()
+          : 'AI';
 
       const aiMsg: ChatMessage = {
         id: `a-${Date.now()}`,
         role: 'assistant',
         content: data.answer,
-        meta: `${symbol} ${timeframe} · $${Number(data.spotPrice ?? spotPrice).toLocaleString('en-US', {
+        meta: `${engineTag} · ${symbol} ${timeframe} · $${Number(data.spotPrice ?? spotPrice).toLocaleString('en-US', {
           minimumFractionDigits: symbol === 'XAUUSD' ? 2 : 1,
           maximumFractionDigits: symbol === 'XAUUSD' ? 2 : 1,
         })} · ${(data.verdict ?? verdict).replace('_', ' ')}`,
@@ -145,7 +174,7 @@ export function FiveRuleAssistant({
       setMessages((prev) => [...prev, aiMsg]);
     } catch (err) {
       setError(
-        err instanceof Error ? err.message : 'Unable to reach the 5-Rule AI Assistant.'
+        err instanceof Error ? err.message : 'Unable to reach the 5-Rule Assistant.'
       );
     } finally {
       setLoading(false);
@@ -167,7 +196,7 @@ export function FiveRuleAssistant({
       {/* Header strip */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.06] pb-3">
         <div className="space-y-0.5">
-          <div className="flex items-center gap-2 text-xs">
+          <div className="flex flex-wrap items-center gap-2 text-xs">
             <Sparkles className="h-4 w-4 text-amber-400 shrink-0" />
             <span className="font-display text-sm font-bold text-white">
               5-Rule AI Assistant
@@ -178,23 +207,58 @@ export function FiveRuleAssistant({
             </span>
           </div>
           <p className="text-[11px] text-slate-400">
-            សួរជាភាសាខ្មែរ ឬ English អំពី OP, CCRY, MLP, KSI, Diamond Lines, M5 Shield និងផែនការ Entry/SL/TP ផ្អែកលើទិន្នន័យផ្ទាល់។
+            {mode === 'quant'
+              ? `កំពុងប្រើ Built-in Live Quant Engine (ឥតគិតថ្លៃ មិនត្រូវការ Key)។ ${llmProvider === 'none' ? 'ដាក់ GEMINI_API_KEY / GROQ_API_KEY ក្នុង Secrets ដើម្បីបើក AI LLM។' : 'ចុច AI (LLM) ដើម្បីប្រើម៉ូដែល AI ពេញលេញ។'}`
+              : `កំពុងប្រើ AI LLM (${llmProvider.toUpperCase()}) ភ្ជាប់ជាមួយទិន្នន័យ 5 Rules, K Trend, Zone Lock និង M5 Shield។`}
           </p>
         </div>
 
-        {messages.length > 0 && (
-          <button
-            type="button"
-            onClick={() => {
-              setMessages([]);
-              setError(null);
-            }}
-            className="inline-flex items-center gap-1.5 rounded-md border border-white/[0.08] px-2.5 py-1 text-[11px] text-slate-400 hover:text-white hover:bg-white/[0.05] transition-colors cursor-pointer"
-          >
-            <Trash2 className="h-3 w-3" />
-            Clear
-          </button>
-        )}
+        <div className="flex items-center gap-2">
+          <div className="flex items-center rounded-md border border-white/[0.1] bg-[#080A0F] p-0.5 text-[10.5px] font-semibold">
+            <button
+              type="button"
+              onClick={() => {
+                setMode('quant');
+                setError(null);
+              }}
+              className={`rounded px-2.5 py-1 transition-colors cursor-pointer ${
+                mode === 'quant'
+                  ? 'bg-emerald-500/20 text-emerald-300'
+                  : 'text-slate-400 hover:text-white'
+              }`}
+            >
+              Live Quant
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setMode('llm');
+                setError(null);
+              }}
+              className={`rounded px-2.5 py-1 transition-colors cursor-pointer ${
+                mode === 'llm'
+                  ? 'bg-amber-400 text-neutral-950'
+                  : 'text-slate-400 hover:text-white'
+              }`}
+            >
+              AI (LLM)
+            </button>
+          </div>
+
+          {messages.length > 0 && (
+            <button
+              type="button"
+              onClick={() => {
+                setMessages([]);
+                setError(null);
+              }}
+              className="inline-flex items-center gap-1.5 rounded-md border border-white/[0.08] px-2.5 py-1 text-[11px] text-slate-400 hover:text-white hover:bg-white/[0.05] transition-colors cursor-pointer"
+            >
+              <Trash2 className="h-3 w-3" />
+              Clear
+            </button>
+          )}
+        </div>
       </div>
 
       {/* Quick Khmer Prompts */}
@@ -232,7 +296,7 @@ export function FiveRuleAssistant({
                   <div className="flex items-center justify-between gap-2 text-[10px] font-mono text-slate-400">
                     <span className="inline-flex items-center gap-1.5 text-amber-400 font-semibold">
                       <Sparkles className="h-3 w-3" />
-                      JayZee 5-Rule AI
+                      {mode === 'quant' ? 'JayZee Quant Engine' : 'JayZee 5-Rule AI'}
                     </span>
                     <div className="flex items-center gap-2">
                       {msg.meta && <span className="tabular-nums">{msg.meta}</span>}
@@ -287,7 +351,7 @@ export function FiveRuleAssistant({
           value={input}
           onChange={(e) => setInput(e.target.value)}
           disabled={loading}
-          placeholder={`សួរអំពី ${symbol} ${timeframe} (ឧ. តើគួរចូល Buy ឥឡូវទេ? ឬ Diamond នេះ fakeout អត់?)`}
+          placeholder={`សួរអំពី ${symbol} ${timeframe} (ឧ. វិភាគ K Trend? ឬ Diamond នេះ fakeout អត់?)`}
           className="flex-1 min-w-0 rounded-lg border border-white/[0.1] bg-[#080A0F] px-3.5 py-2.5 text-xs sm:text-sm text-white placeholder:text-slate-500 focus:border-amber-400/55 focus:outline-none disabled:opacity-50"
         />
         <button
@@ -300,7 +364,7 @@ export function FiveRuleAssistant({
           ) : (
             <Send className="h-3.5 w-3.5" />
           )}
-          Ask AI
+          {mode === 'quant' ? 'Analyze' : 'Ask AI'}
         </button>
       </form>
     </div>

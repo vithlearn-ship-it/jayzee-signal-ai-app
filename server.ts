@@ -22,6 +22,7 @@ import {
   FiveRuleAskRequestSchema,
   runFiveRuleAssistant,
 } from './src/server/five-rule-assistant.ts';
+import { answerFiveRuleQuant } from './src/server/five-rule-quant-qa.ts';
 import { getLLMConfigStatus, runLLMAutoAnalysis } from './src/server/llm.ts';
 import {
   buildQuantMarketAnalysis,
@@ -244,6 +245,30 @@ async function bootstrap() {
           err instanceof Error
             ? err.message
             : 'Unable to reach the 5-Rule AI Assistant right now.',
+      });
+    }
+  });
+
+  // Free built-in Live Quant 5-Rule Q&A (deterministic live math, no LLM key needed)
+  app.post('/api/five-rule/quant-ask', async (req, res) => {
+    try {
+      const parsed = FiveRuleAskRequestSchema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({ error: 'Please enter a valid question.' });
+        return;
+      }
+      const { symbol, timeframe, question } = parsed.data;
+      const snapshot = await buildMarketSnapshot(symbol, timeframe);
+      res.json(answerFiveRuleQuant(snapshot, question));
+    } catch (err) {
+      log('error', 'api_five_rule_quant_ask_failed', {
+        error: err instanceof Error ? err.message : String(err),
+      });
+      res.status(502).json({
+        error:
+          err instanceof Error
+            ? err.message
+            : 'Unable to analyze live market data right now.',
       });
     }
   });
