@@ -178,6 +178,12 @@ export function FiveRuleTradingChart({
     }
     allPrices.push(report.op.price, report.mlp.price, livePrice, pivot01);
     if (showDiamond) allPrices.push(kcbLevel);
+    if (report.zoneLock?.activeZone) {
+      allPrices.push(
+        report.zoneLock.activeZone.breakoutUp,
+        report.zoneLock.activeZone.breakoutDown
+      );
+    }
     if (showKtr) {
       allPrices.push(ktrUp2, ktrUp1, ktrDn1, ktrDn2);
     }
@@ -653,6 +659,75 @@ export function FiveRuleTradingChart({
           >
             JAYZEE
           </text>
+
+          {/* Immutable Locked Zone Band (Breakout-Only Revision) */}
+          {report.zoneLock?.activeZone && (() => {
+            const z = report.zoneLock.activeZone;
+            const yTop = Math.max(computed.priceTop, computed.yForPrice(z.zoneHigh));
+            const yBot = Math.min(computed.priceTop + computed.priceHeight, computed.yForPrice(z.zoneLow));
+            const yBreakUp = Math.max(computed.priceTop, computed.yForPrice(z.breakoutUp));
+            const yBreakDn = Math.min(computed.priceTop + computed.priceHeight, computed.yForPrice(z.breakoutDown));
+            const isLong = z.bias === 'LONG';
+            const fill = isLong ? 'rgba(16,185,129,0.09)' : 'rgba(244,63,94,0.09)';
+            const edge = isLong ? 'rgba(52,211,153,0.55)' : 'rgba(251,113,133,0.55)';
+            const breakCol = isLong ? 'rgba(52,211,153,0.38)' : 'rgba(251,113,133,0.38)';
+            const bandH = Math.max(2, yBot - yTop);
+            return (
+              <g>
+                <rect
+                  x={computed.leftPad}
+                  y={yTop}
+                  width={computed.plotW}
+                  height={bandH}
+                  fill={fill}
+                />
+                <line
+                  x1={computed.leftPad}
+                  x2={computed.width - computed.rightPad}
+                  y1={yTop}
+                  y2={yTop}
+                  stroke={edge}
+                  strokeWidth={1.15}
+                />
+                <line
+                  x1={computed.leftPad}
+                  x2={computed.width - computed.rightPad}
+                  y1={yBot}
+                  y2={yBot}
+                  stroke={edge}
+                  strokeWidth={1.15}
+                />
+                <line
+                  x1={computed.leftPad}
+                  x2={computed.width - computed.rightPad}
+                  y1={yBreakUp}
+                  y2={yBreakUp}
+                  stroke={breakCol}
+                  strokeWidth={0.9}
+                  strokeDasharray="3 4"
+                />
+                <line
+                  x1={computed.leftPad}
+                  x2={computed.width - computed.rightPad}
+                  y1={yBreakDn}
+                  y2={yBreakDn}
+                  stroke={breakCol}
+                  strokeWidth={0.9}
+                  strokeDasharray="3 4"
+                />
+                <text
+                  x={computed.leftPad + 8}
+                  y={Math.max(computed.priceTop + 12, yTop + 12)}
+                  fill={isLong ? '#6ee7b7' : '#fda4af'}
+                  fontSize="9.5"
+                  fontWeight="700"
+                  fontFamily="JetBrains Mono, monospace"
+                >
+                  {`LOCKED ${z.bias} R#${z.revision} · ${fmtShort(z.zoneLow, symbol)}–${fmtShort(z.zoneHigh, symbol)}`}
+                </text>
+              </g>
+            );
+          })()}
 
           {/* Horizontal KTR± / Pivot 01 / Price Line / OP / MLP / KCB lines */}
           {computed.lines.map((lvl) => {

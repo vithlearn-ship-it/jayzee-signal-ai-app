@@ -299,6 +299,24 @@ export function OPTerminalPage({
                     ? 'Loading API...'
                     : 'Waiting for feed'}
                 </div>
+                {report?.zoneLock && (
+                  <div
+                    className={`mt-0.5 text-[10px] font-semibold ${
+                      report.zoneLock.status === 'LOCKED'
+                        ? 'text-emerald-400'
+                        : report.zoneLock.status === 'BROKEN_RECONFIRMING'
+                        ? 'text-amber-300'
+                        : 'text-sky-400'
+                    }`}
+                  >
+                    Zone:{' '}
+                    {report.zoneLock.activeZone
+                      ? `LOCKED ${report.zoneLock.activeZone.bias} R#${report.zoneLock.activeZone.revision}`
+                      : report.zoneLock.status === 'BROKEN_RECONFIRMING'
+                      ? 'BROKEN · RECHECK'
+                      : 'ANALYZING'}
+                  </div>
+                )}
                 {timeframe === 'M5' && report?.m5Guard && (
                   <div
                     className={`mt-0.5 text-[10px] font-semibold ${

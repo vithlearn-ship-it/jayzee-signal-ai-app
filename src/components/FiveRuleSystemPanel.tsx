@@ -6,6 +6,7 @@ import {
   Clock,
   Diamond,
   Layers,
+  Lock,
   Maximize2,
   Minus,
   Newspaper,
@@ -115,13 +116,15 @@ export function FiveRuleSystemPanel({
   onOpenTerminal?: () => void;
 }) {
   const [selectedId, setSelectedId] = useState<'01' | '02' | '03' | '04' | '05'>('01');
-  const [studyTab, setStudyTab] = useState<'rule' | 'm5' | 'gates' | 'audit' | 'assistant'>(
-    timeframe === 'M5' ? 'm5' : 'rule'
+  const [studyTab, setStudyTab] = useState<'rule' | 'zone' | 'm5' | 'gates' | 'audit' | 'assistant'>(
+    timeframe === 'M5' ? 'm5' : 'zone'
   );
   const drawerRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
-    setStudyTab((prev) => (prev === 'assistant' ? 'assistant' : timeframe === 'M5' ? 'm5' : 'rule'));
+    setStudyTab((prev) =>
+      prev === 'assistant' ? 'assistant' : timeframe === 'M5' ? 'm5' : 'zone'
+    );
   }, [timeframe]);
 
   const openAssistant = () => {
@@ -368,9 +371,17 @@ export function FiveRuleSystemPanel({
 
               {/* Diamond Targets & Bias Summary inside Rail Footer */}
               <div className="p-3.5 bg-[#090B0E] space-y-2 text-[11px] font-mono tabular-nums">
-                <div className="flex items-center gap-1.5 font-sans text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-                  <Diamond className="h-3 w-3 text-cyan-400" />
-                  5-Rule Trade Map
+                <div className="flex items-center justify-between gap-2 font-sans text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                  <span className="inline-flex items-center gap-1.5">
+                    <Diamond className="h-3 w-3 text-cyan-400" />
+                    5-Rule Trade Map
+                  </span>
+                  {report.zoneLock?.activeZone && (
+                    <span className="inline-flex items-center gap-1 font-mono text-[9.5px] text-emerald-400">
+                      <Lock className="h-2.5 w-2.5" />
+                      R#{report.zoneLock.activeZone.revision}
+                    </span>
+                  )}
                 </div>
                 <div className="flex justify-between">
                   <span className="text-slate-400">Upside Target</span>
@@ -444,6 +455,7 @@ export function FiveRuleSystemPanel({
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.06] bg-[#090B0E] px-3 py-2">
             <div className="flex flex-wrap items-center gap-1">
               {[
+                { id: 'zone' as const, label: 'Zone Lock' },
                 { id: 'rule' as const, label: 'Rule Deep Study' },
                 { id: 'm5' as const, label: timeframe === 'M5' ? 'M5 Shield (Active)' : 'M5 Shield' },
                 { id: 'gates' as const, label: 'HTF · Session · News' },
@@ -465,6 +477,7 @@ export function FiveRuleSystemPanel({
                   }`}
                 >
                   {t.id === 'assistant' && <Sparkles className="h-3 w-3" />}
+                  {t.id === 'zone' && <Lock className="h-3 w-3" />}
                   {t.label}
                 </button>
               ))}
@@ -472,6 +485,24 @@ export function FiveRuleSystemPanel({
 
             {/* Compact Live Gate Status Strip (zero-pill unboxed readouts) */}
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-[10px]">
+              {report.zoneLock && (
+                <span
+                  className={
+                    report.zoneLock.status === 'LOCKED'
+                      ? 'text-emerald-400 font-bold'
+                      : report.zoneLock.status === 'BROKEN_RECONFIRMING'
+                      ? 'text-amber-300 font-bold'
+                      : 'text-sky-400'
+                  }
+                >
+                  ZONE:{' '}
+                  {report.zoneLock.activeZone
+                    ? `LOCKED R#${report.zoneLock.activeZone.revision}`
+                    : report.zoneLock.status === 'BROKEN_RECONFIRMING'
+                    ? 'BROKEN · RECHECK'
+                    : 'ANALYZING'}
+                </span>
+              )}
               {report.m5Guard && (
                 <span
                   className={
@@ -534,6 +565,191 @@ export function FiveRuleSystemPanel({
           </div>
 
           <div className="p-4 space-y-3">
+            {studyTab === 'zone' && report.zoneLock && (
+              <div className="space-y-4">
+                <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between border-b border-white/[0.06] pb-3.5">
+                  <div className="space-y-1 min-w-0">
+                    <div className="flex flex-wrap items-center gap-2 text-xs">
+                      <Lock
+                        className={`h-4 w-4 shrink-0 ${
+                          report.zoneLock.status === 'LOCKED'
+                            ? 'text-emerald-400'
+                            : report.zoneLock.status === 'BROKEN_RECONFIRMING'
+                            ? 'text-amber-400'
+                            : 'text-sky-400'
+                        }`}
+                      />
+                      <span className="font-display text-sm font-bold text-white">
+                        Confirmed Zone Lock
+                      </span>
+                      <span className="text-slate-600">·</span>
+                      <span
+                        className={`font-mono text-[11px] font-bold ${
+                          report.zoneLock.status === 'LOCKED'
+                            ? 'text-emerald-400'
+                            : report.zoneLock.status === 'BROKEN_RECONFIRMING'
+                            ? 'text-amber-300'
+                            : 'text-sky-400'
+                        }`}
+                      >
+                        {report.zoneLock.activeZone
+                          ? `LOCKED ${report.zoneLock.activeZone.bias} · Rev #${report.zoneLock.activeZone.revision}`
+                          : report.zoneLock.status === 'BROKEN_RECONFIRMING'
+                          ? 'BROKEN — RECONFIRMING'
+                          : 'ANALYZING'}
+                      </span>
+                    </div>
+                    <p className="text-xs text-slate-300 leading-relaxed">
+                      {report.zoneLock.lastEventMessage}
+                    </p>
+                  </div>
+
+                  {report.zoneLock.activeZone && (
+                    <div className="grid grid-cols-2 sm:flex sm:items-center gap-x-5 gap-y-2 shrink-0 font-mono tabular-nums text-[11px] sm:border-l sm:border-white/[0.08] sm:pl-5">
+                      <div>
+                        <div className="font-sans text-[10px] text-slate-400">To Break Up</div>
+                        <div className="font-bold text-emerald-400">
+                          {report.zoneLock.distanceToBreakUpPct !== null
+                            ? `${report.zoneLock.distanceToBreakUpPct > 0 ? '+' : ''}${report.zoneLock.distanceToBreakUpPct.toFixed(2)}%`
+                            : '—'}
+                        </div>
+                      </div>
+                      <div>
+                        <div className="font-sans text-[10px] text-slate-400">To Break Down</div>
+                        <div className="font-bold text-rose-400">
+                          {report.zoneLock.distanceToBreakDownPct !== null
+                            ? `${report.zoneLock.distanceToBreakDownPct > 0 ? '-' : '+'}${Math.abs(report.zoneLock.distanceToBreakDownPct).toFixed(2)}%`
+                            : '—'}
+                        </div>
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                {report.zoneLock.activeZone && (
+                  <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2 font-mono text-[11px] tabular-nums">
+                    {[
+                      {
+                        label: 'Locked Zone',
+                        val: `${fmt(report.zoneLock.activeZone.zoneLow, symbol)}–${fmt(report.zoneLock.activeZone.zoneHigh, symbol)}`,
+                        cls: 'text-white',
+                      },
+                      {
+                        label: 'Breakout Up',
+                        val: fmt(report.zoneLock.activeZone.breakoutUp, symbol),
+                        cls: 'text-emerald-400',
+                      },
+                      {
+                        label: 'Breakout Down',
+                        val: fmt(report.zoneLock.activeZone.breakoutDown, symbol),
+                        cls: 'text-rose-400',
+                      },
+                      {
+                        label: 'TP1 / TP2',
+                        val: `${fmt(report.zoneLock.activeZone.tp1, symbol)} / ${fmt(report.zoneLock.activeZone.tp2, symbol)}`,
+                        cls: 'text-cyan-300',
+                      },
+                      {
+                        label: 'R:R (TP2)',
+                        val: `1:${report.zoneLock.activeZone.rrToTp2}`,
+                        cls: 'text-amber-300',
+                      },
+                      {
+                        label: 'Locked At (UTC)',
+                        val: new Date(report.zoneLock.activeZone.lockedAt).toISOString().slice(11, 16),
+                        cls: 'text-slate-300',
+                      },
+                    ].map((cell) => (
+                      <div key={cell.label} className="border-b border-white/[0.06] pb-2">
+                        <div className="font-sans text-[10px] text-slate-400">{cell.label}</div>
+                        <div className={`mt-0.5 font-bold truncate ${cell.cls}`}>{cell.val}</div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between text-[10px] font-mono uppercase tracking-wider text-slate-400">
+                    <span>Pre-Emission Verification Gate</span>
+                    <span className="text-amber-300">
+                      {report.zoneLock.preEmissionPassed}/{report.zoneLock.preEmissionTotal} Passed ({report.zoneLock.preEmissionScore}%)
+                    </span>
+                  </div>
+                  <div className="grid gap-x-6 gap-y-2.5 sm:grid-cols-2 lg:grid-cols-3">
+                    {report.zoneLock.checks.map((chk) => (
+                      <div
+                        key={chk.label}
+                        className="flex items-start gap-2.5 border-b border-white/[0.06] pb-2"
+                      >
+                        {chk.passed ? (
+                          <CheckCircle2 className="h-4 w-4 text-emerald-400 shrink-0 mt-0.5" />
+                        ) : (
+                          <XCircle className="h-4 w-4 text-rose-400 shrink-0 mt-0.5" />
+                        )}
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center justify-between gap-2 text-[11px]">
+                            <span className="font-semibold text-white truncate">{chk.label}</span>
+                            <span
+                              className={`font-mono text-[10px] font-bold shrink-0 ${
+                                chk.passed ? 'text-emerald-400' : 'text-rose-400'
+                              }`}
+                            >
+                              {chk.value}
+                            </span>
+                          </div>
+                          <p className="mt-0.5 text-[10.5px] text-slate-400 leading-snug">
+                            {chk.detail}
+                          </p>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                {report.zoneLock.history.length > 0 && (
+                  <div className="space-y-1.5 pt-1">
+                    <div className="font-mono text-[10px] uppercase tracking-wider text-slate-400">
+                      Breakout Revision History
+                    </div>
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-left font-mono text-[10.5px] tabular-nums">
+                        <thead className="text-slate-500 border-b border-white/[0.06]">
+                          <tr>
+                            <th className="py-1.5 pr-3 font-medium">Rev</th>
+                            <th className="py-1.5 pr-3 font-medium">Bias</th>
+                            <th className="py-1.5 pr-3 font-medium">Locked Band</th>
+                            <th className="py-1.5 pr-3 font-medium">Break</th>
+                            <th className="py-1.5 font-medium">Broken At (UTC)</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-white/[0.05] text-slate-300">
+                          {report.zoneLock.history.slice(0, 5).map((h) => (
+                            <tr key={`${h.revision}-${h.brokenAt}`}>
+                              <td className="py-1.5 pr-3 text-amber-300">R#{h.revision}</td>
+                              <td className="py-1.5 pr-3">{h.bias}</td>
+                              <td className="py-1.5 pr-3">
+                                {fmt(h.zoneLow, symbol)}–{fmt(h.zoneHigh, symbol)}
+                              </td>
+                              <td
+                                className={`py-1.5 pr-3 font-semibold ${
+                                  h.direction === 'UP' ? 'text-emerald-400' : 'text-rose-400'
+                                }`}
+                              >
+                                {h.direction} @ {fmt(h.breakPrice, symbol)}
+                              </td>
+                              <td className="py-1.5 text-slate-400">
+                                {new Date(h.brokenAt).toISOString().slice(5, 16).replace('T', ' ')}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+
             {studyTab === 'rule' && (
               <>
                 <div className="space-y-1">

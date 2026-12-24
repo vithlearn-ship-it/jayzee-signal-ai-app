@@ -639,9 +639,66 @@ export interface FiveRuleSystemReport {
       detail: string;
     }>;
   };
+  zoneLock?: ZoneLockState;
   rules: FiveRuleItem[];
   bars: FiveRuleChartBar[];
   updatedAt: number;
 }
 
+export interface ZoneLockCheck {
+  label: string;
+  passed: boolean;
+  value: string;
+  detail: string;
+}
 
+export interface LockedZone {
+  id: string;
+  revision: number;
+  symbol: SymbolPair;
+  timeframe: Timeframe;
+  bias: 'LONG' | 'SHORT';
+  lockedAt: number;
+  lockedBarTime: number;
+  zoneLow: number;
+  zoneHigh: number;
+  pivot: number;
+  breakoutUp: number;
+  breakoutDown: number;
+  breakBuffer: number;
+  invalidation: number;
+  tp1: number;
+  tp2: number;
+  tp3: number;
+  rrToTp2: number;
+  confidenceAtLock: number;
+  alignedAtLock: number;
+  reason: string;
+}
+
+export interface ZoneBreakRecord {
+  revision: number;
+  bias: 'LONG' | 'SHORT';
+  zoneLow: number;
+  zoneHigh: number;
+  lockedAt: number;
+  brokenAt: number;
+  breakPrice: number;
+  direction: 'UP' | 'DOWN';
+}
+
+export interface ZoneLockState {
+  status: 'LOCKED' | 'ANALYZING' | 'BROKEN_RECONFIRMING';
+  activeZone: LockedZone | null;
+  revisionCount: number;
+  lastEvent: 'LOCKED' | 'HELD_IMMUTABLE' | 'BROKEN_UP' | 'BROKEN_DOWN' | 'WAITING_CONFIRM';
+  lastEventMessage: string;
+  distanceToBreakUpPct: number | null;
+  distanceToBreakDownPct: number | null;
+  insideZone: boolean;
+  preEmissionScore: number; // 0..100
+  preEmissionPassed: number;
+  preEmissionTotal: number;
+  checks: ZoneLockCheck[];
+  history: ZoneBreakRecord[];
+}

@@ -1,14 +1,29 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import type { ModuleWeightConfig, StoredSignal, TradeJournalEntry } from '../lib/types.ts';
+import type {
+  LockedZone,
+  ModuleWeightConfig,
+  StoredSignal,
+  TradeJournalEntry,
+  ZoneBreakRecord,
+} from '../lib/types.ts';
 import { DEFAULT_WEIGHTS } from '../lib/engine.ts';
 import { log } from './logger.ts';
+
+export interface PersistedZoneLock {
+  activeZone: LockedZone | null;
+  revisionCount: number;
+  lastBrokenAt?: number;
+  lastBrokenDir?: 'UP' | 'DOWN';
+  history: ZoneBreakRecord[];
+}
 
 interface PersistedData {
   signals: StoredSignal[];
   weights: ModuleWeightConfig;
   lastCandleRun: Record<string, number>;
   journal: TradeJournalEntry[];
+  zoneLocks: Record<string, PersistedZoneLock>;
 }
 
 const DATA_DIR = path.resolve(process.cwd(), 'data');
@@ -28,6 +43,7 @@ function readDisk(): PersistedData {
       weights: { ...DEFAULT_WEIGHTS },
       lastCandleRun: {},
       journal: [],
+      zoneLocks: {},
     };
   }
   try {
@@ -38,6 +54,7 @@ function readDisk(): PersistedData {
       weights: parsed.weights ? { ...DEFAULT_WEIGHTS, ...parsed.weights } : { ...DEFAULT_WEIGHTS },
       lastCandleRun: parsed.lastCandleRun && typeof parsed.lastCandleRun === 'object' ? parsed.lastCandleRun : {},
       journal: Array.isArray(parsed.journal) ? parsed.journal : [],
+      zoneLocks: parsed.zoneLocks && typeof parsed.zoneLocks === 'object' ? parsed.zoneLocks : {},
     };
   } catch (err) {
     log('error', 'store_read_failed', { error: err instanceof Error ? err.message : String(err) });
@@ -46,6 +63,7 @@ function readDisk(): PersistedData {
       weights: { ...DEFAULT_WEIGHTS },
       lastCandleRun: {},
       journal: [],
+      zoneLocks: {},
     };
   }
 }
@@ -147,3 +165,29 @@ export function deleteJournalEntry(id: string): boolean {
   }
   return false;
 }
+
+export function getZoneLock(key: string): PersistedZoneLock {
+  const existing = state.zoneLocks[key];
+  if (!existing) {
+    return { activeZone: null, revisionCount: 0, history: [] };
+  }
+  return {
+    activeZone: existing.activeZone ? { ...existing.activeZone } : null,
+    revisionCount: existing.revisionCount ?? 0,
+    lastBrokenAt: existing.lastBrokenAt,
+    lastBrokenDir: existing.lastBrokenDir,
+    history: Array.isArray(existing.history) ? [...existing.history] : [],
+  };
+}
+
+export function setZoneLock(key: string, record: PersistedZoneLock): void {
+  state.zoneLocks[key] = {
+    activeZone: record.activeZone ? { ...record.activeZone } : null,
+    revisionCount: record.revisionCount,
+    lastBrokenAt: record.lastBrokenAt,
+    lastBrokenDir: record.lastBrokenDir,
+    history: record.history.slice(0, 12),
+  };
+  persist();
+}
+

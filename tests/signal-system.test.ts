@@ -333,3 +333,140 @@ test('M5 anti-fakeout shield blocks repainting on last 3 bars and triggers NOISE
   assert.equal(spikeReport.verdict, 'WAIT');
 });
 
+test('zone lock verifies before emitting, stays strictly immutable inside range & on wick pokes, and revises ONLY on closed-candle breakout', async () => {
+  const { buildFiveRuleSystem } = await import('../src/lib/five-rule-system.ts');
+  const { resolveZoneLock } = await import('../src/lib/zone-lock.ts');
+  const candles = makeTrendingCandles(160, 3500, 2.2);
+  // Ensure the final two bars close cleanly upward without a sine-wave pullback trap
+  const prevTop = Math.max(...candles.slice(-48, -2).map((c) => c.high));
+  const tLast = candles[candles.length - 1].time;
+  candles[candles.length - 2] = {
+    time: tLast - 3600 * 1000,
+    open: prevTop - 1.5,
+    high: prevTop + 2.5,
+    low: prevTop - 2.0,
+    close: prevTop + 2.0,
+    volume: 180,
+  };
+  candles[candles.length - 1] = {
+    time: tLast,
+    open: prevTop + 2.0,
+    high: prevTop + 6.0,
+    low: prevTop + 1.5,
+    close: prevTop + 5.5,
+    volume: 210,
+  };
+  const spot = candles[candles.length - 1].close;
+
+  // 1) Refuses to emit a zone when news blackout blocks pre-emission gate
+  const blockedReport = buildFiveRuleSystem(candles, 'XAUUSD', spot, 25, 'M15', {
+    score: -10,
+    highImpactActive: true,
+    noTradeWindow: true,
+    noTradeReason: 'CPI blackout',
+  });
+  const blockedRes = resolveZoneLock({
+    symbol: 'XAUUSD',
+    timeframe: 'M15',
+    candles,
+    spotPrice: spot,
+    report: blockedReport,
+    previous: { activeZone: null, revisionCount: 0, history: [] },
+    nowMs: 1_700_000_000_000,
+  });
+  assert.equal(blockedRes.state.status, 'ANALYZING');
+  assert.equal(blockedRes.state.activeZone, null);
+
+  // 2) Emits & locks Rev #1 once ALL 6 pre-emission checks pass
+  const cleanReport = buildFiveRuleSystem(candles, 'XAUUSD', spot, 25, 'M15', {
+    score: 20,
+    highImpactActive: false,
+    noTradeWindow: false,
+  });
+  const lock1 = resolveZoneLock({
+    symbol: 'XAUUSD',
+    timeframe: 'M15',
+    candles,
+    spotPrice: spot,
+    report: cleanReport,
+    previous: { activeZone: null, revisionCount: 0, history: [] },
+    nowMs: 1_700_000_100_000,
+  });
+  assert.equal(lock1.state.status, 'LOCKED');
+  assert.equal(lock1.state.activeZone?.revision, 1);
+  const rev1 = lock1.state.activeZone!;
+
+  // 3) Wick poke above breakoutUp that CLOSES back inside must NOT unlock or alter Rev #1
+  const lastTime = candles[candles.length - 1].time;
+  const withWickPoke: Candle[] = [
+    ...candles.slice(0, -1),
+    {
+      time: lastTime,
+      open: rev1.pivot,
+      high: rev1.breakoutUp + 12,
+      low: rev1.zoneLow + 0.5,
+      close: rev1.zoneHigh - 0.5, // closes INSIDE zone!
+      volume: 200,
+    },
+    {
+      time: lastTime + 15 * 60 * 1000,
+      open: rev1.zoneHigh - 0.5,
+      high: rev1.zoneHigh,
+      low: rev1.zoneLow,
+      close: rev1.pivot,
+      volume: 100,
+    },
+  ];
+  const heldRes = resolveZoneLock({
+    symbol: 'XAUUSD',
+    timeframe: 'M15',
+    candles: withWickPoke,
+    spotPrice: rev1.pivot,
+    report: cleanReport,
+    previous: lock1.nextRecord,
+    nowMs: 1_700_000_200_000,
+  });
+  assert.equal(heldRes.state.status, 'LOCKED');
+  assert.equal(heldRes.state.lastEvent, 'HELD_IMMUTABLE');
+  assert.equal(heldRes.state.activeZone?.revision, 1);
+  assert.equal(heldRes.state.activeZone?.zoneLow, rev1.zoneLow);
+  assert.equal(heldRes.state.activeZone?.zoneHigh, rev1.zoneHigh);
+  assert.equal(heldRes.state.activeZone?.breakoutUp, rev1.breakoutUp);
+  assert.equal(heldRes.state.activeZone?.breakoutDown, rev1.breakoutDown);
+
+  // 4) Real CLOSED candle closing strictly ABOVE breakoutUp MUST unlock, archive Rev #1, and revise!
+  const withBreakout: Candle[] = [
+    ...candles.slice(0, -1),
+    {
+      time: lastTime + 15 * 60 * 1000,
+      open: rev1.zoneHigh,
+      high: rev1.breakoutUp + 18,
+      low: rev1.zoneHigh - 1,
+      close: rev1.breakoutUp + 10, // real CLOSED breakout!
+      volume: 350,
+    },
+    {
+      time: lastTime + 30 * 60 * 1000,
+      open: rev1.breakoutUp + 10,
+      high: rev1.breakoutUp + 15,
+      low: rev1.breakoutUp + 6,
+      close: rev1.breakoutUp + 12,
+      volume: 200,
+    },
+  ];
+  const brokenRes = resolveZoneLock({
+    symbol: 'XAUUSD',
+    timeframe: 'M15',
+    candles: withBreakout,
+    spotPrice: rev1.breakoutUp + 12,
+    report: cleanReport,
+    previous: heldRes.nextRecord,
+    nowMs: 1_700_000_300_000,
+  });
+  assert.equal(brokenRes.state.history.length, 1);
+  assert.equal(brokenRes.state.history[0].revision, 1);
+  assert.equal(brokenRes.state.history[0].direction, 'UP');
+  assert.ok(brokenRes.state.revisionCount >= 2 || brokenRes.state.status === 'BROKEN_RECONFIRMING');
+});
+
+

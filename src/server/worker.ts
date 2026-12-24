@@ -4,6 +4,7 @@ import { buildHeatmapReport } from '../lib/heatmap.ts';
 import { runTechnicalConfirmation } from '../lib/indicators.ts';
 import { generateFinalSignal } from '../lib/engine.ts';
 import { buildFiveRuleSystem } from '../lib/five-rule-system.ts';
+import { resolveZoneLock } from '../lib/zone-lock.ts';
 import { evaluateSignalOutcome } from '../lib/tracking.ts';
 import type {
   MarketSnapshotResponse,
@@ -23,8 +24,10 @@ import {
   getLastCandleRun,
   getSignals,
   getWeights,
+  getZoneLock,
   saveSignal,
   setLastCandleRun,
+  setZoneLock,
   updateSignal,
 } from './store.ts';
 
@@ -105,7 +108,7 @@ export async function buildMarketSnapshot(
     stored.find((s) => s.symbol === symbol && s.outcome === 'OPEN') ??
     null;
 
-  const fiveRuleSystem = buildFiveRuleSystem(
+  const baseFiveRule = buildFiveRuleSystem(
     candles,
     symbol,
     ticker.price,
@@ -113,6 +116,58 @@ export async function buildMarketSnapshot(
     timeframe,
     news
   );
+
+  // Enforce strict pre-emission verification + immutable locked zone (breakout-only revision)
+  const lockKey = `${symbol}:${timeframe}`;
+  const prevLock = getZoneLock(lockKey);
+  const { state: zoneLock, nextRecord, changed: lockChanged } = resolveZoneLock({
+    symbol,
+    timeframe,
+    candles,
+    spotPrice: ticker.price,
+    report: baseFiveRule,
+    previous: prevLock,
+  });
+
+  if (lockChanged) {
+    setZoneLock(lockKey, nextRecord);
+    log('info', 'zone_lock_updated', {
+      symbol,
+      timeframe,
+      event: zoneLock.lastEvent,
+      revision: zoneLock.activeZone?.revision ?? zoneLock.revisionCount,
+      bias: zoneLock.activeZone?.bias,
+    });
+  }
+
+  const active = zoneLock.activeZone;
+  const fiveRuleSystem = active
+    ? {
+        ...baseFiveRule,
+        zoneLock,
+        diamond: {
+          ...baseFiveRule.diamond,
+          activeLine: active.pivot,
+          invalidation: active.invalidation,
+          upsideTarget: active.tp2,
+          downsideTarget: active.invalidation,
+        },
+        tradeMap: {
+          bias: active.bias,
+          entryZoneLow: active.zoneLow,
+          entryZoneHigh: active.zoneHigh,
+          stopLoss: active.invalidation,
+          tp1: active.tp1,
+          tp2: active.tp2,
+          tp3: active.tp3,
+          rrToTp2: active.rrToTp2,
+          riskAtrMultiple: baseFiveRule.tradeMap?.riskAtrMultiple ?? 1.2,
+        },
+      }
+    : {
+        ...baseFiveRule,
+        zoneLock,
+      };
 
   return {
     symbol,

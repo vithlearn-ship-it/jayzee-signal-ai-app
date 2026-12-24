@@ -44,7 +44,7 @@ Strict grounding rules:
   03. Mid-Level Price (MLP prior-day midpoint & dual OP+MLP confluence)
   04. K Sentiment Indicator (KSI green/red institutional flow & Bullishness oscillator)
   05. Diamond Lines (Pivot 01, KCB, non-repainting closed-fractal Diamonds, 6-point anti-fakeout filter, liquidity traps, divergences)
-- Always factor in M5 Anti-Fakeout Shield (7-bar closed fractal & 7-point Noise Lockout on M5), HTF Gate, Session Liquidity, News Guard, Diamond Audit, and Execution Plan (Entry/SL/TP1-3/R:R) when relevant.
+- Always factor in M5 Anti-Fakeout Shield (7-bar closed fractal & 7-point Noise Lockout on M5), Zone Lock (immutable confirmed zone that ONLY revises after a real closed-candle breakout past breakoutUp/breakoutDown), HTF Gate, Session Liquidity, News Guard, Diamond Audit, and Execution Plan (Entry/SL/TP1-3/R:R) when relevant.
 - Never guarantee profits. Give disciplined, objective risk reminders (invalidations, stop loss, waiting on NOISE_LOCKOUT/BLACKOUT).
 - Keep responses well-structured, practical, and concise (short paragraphs or bullet lines, under ~220 words unless asked for deep detail). Do not use markdown code blocks or raw JSON.`;
 
@@ -152,6 +152,34 @@ function buildLiveContext(snapshot: MarketSnapshotResponse): string {
       newsGate: f?.newsGate ?? null,
       diamondAudit: f?.diamondAudit ?? null,
       executionPlan: f?.tradeMap ?? null,
+      zoneLock: f?.zoneLock
+        ? {
+            status: f.zoneLock.status,
+            lastEvent: f.zoneLock.lastEvent,
+            message: f.zoneLock.lastEventMessage,
+            revisionCount: f.zoneLock.revisionCount,
+            preEmissionScore: `${f.zoneLock.preEmissionPassed}/${f.zoneLock.preEmissionTotal}`,
+            insideZone: f.zoneLock.insideZone,
+            distanceToBreakUpPct: f.zoneLock.distanceToBreakUpPct,
+            distanceToBreakDownPct: f.zoneLock.distanceToBreakDownPct,
+            activeZone: f.zoneLock.activeZone
+              ? {
+                  revision: f.zoneLock.activeZone.revision,
+                  bias: f.zoneLock.activeZone.bias,
+                  zoneLow: f.zoneLock.activeZone.zoneLow,
+                  zoneHigh: f.zoneLock.activeZone.zoneHigh,
+                  breakoutUp: f.zoneLock.activeZone.breakoutUp,
+                  breakoutDown: f.zoneLock.activeZone.breakoutDown,
+                  invalidation: f.zoneLock.activeZone.invalidation,
+                  tp1: f.zoneLock.activeZone.tp1,
+                  tp2: f.zoneLock.activeZone.tp2,
+                  tp3: f.zoneLock.activeZone.tp3,
+                  lockedAt: new Date(f.zoneLock.activeZone.lockedAt).toISOString(),
+                }
+              : null,
+            recentBreaks: f.zoneLock.history.slice(0, 3),
+          }
+        : null,
       topNews: snapshot.news.items.slice(0, 3).map((n) => ({
         title: n.title,
         sentiment: n.sentiment,
