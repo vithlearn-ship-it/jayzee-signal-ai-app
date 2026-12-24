@@ -299,6 +299,20 @@ export function OPTerminalPage({
                     ? 'Loading API...'
                     : 'Waiting for feed'}
                 </div>
+                {report?.kTrend && (
+                  <div
+                    className={`mt-0.5 text-[10px] font-semibold ${
+                      report.kTrend.score >= 22
+                        ? 'text-emerald-400'
+                        : report.kTrend.score <= -22
+                        ? 'text-rose-400'
+                        : 'text-slate-300'
+                    }`}
+                  >
+                    K Trend: {report.kTrend.regime.replace('_', ' ')} ({report.kTrend.score >= 0 ? '+' : ''}
+                    {report.kTrend.score})
+                  </div>
+                )}
                 {report?.zoneLock && (
                   <div
                     className={`mt-0.5 text-[10px] font-semibold ${

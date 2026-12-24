@@ -469,4 +469,37 @@ test('zone lock verifies before emitting, stays strictly immutable inside range 
   assert.ok(brokenRes.state.revisionCount >= 2 || brokenRes.state.status === 'BROKEN_RECONFIRMING');
 });
 
+test('K Trend deep analyzer detects uptrend vs range chop, computes range exhaustion, magnet targets, and KTR respect matrix', async () => {
+  const { buildFiveRuleSystem } = await import('../src/lib/five-rule-system.ts');
+  const upCandles = makeTrendingCandles(160, 3500, 2.2);
+  const upReport = buildFiveRuleSystem(upCandles, 'XAUUSD', upCandles[upCandles.length - 1].close, 25, 'H1');
+  const ktUp = upReport.kTrend!;
+  assert.ok(ktUp, 'kTrend report should be populated');
+  assert.ok(ktUp.regime === 'STRONG_UPTREND' || ktUp.regime === 'UPTREND', `Expected bullish K Trend, got ${ktUp.regime}`);
+  assert.ok(ktUp.score > 20, `Expected positive K Trend score, got ${ktUp.score}`);
+  assert.equal(ktUp.ma30Slope, 'RISING');
+  assert.equal(ktUp.levelMatrix.length, 5);
+  assert.ok(ktUp.nextUpLevel.price > ktUp.nextDownLevel.price);
+  assert.ok(ktUp.dailyRangeUsedPct >= 0);
+
+  const baseTime = Date.UTC(2026, 2, 1);
+  const flatCandles: Candle[] = Array.from({ length: 120 }, (_, i) => {
+    const close = 3600 + Math.sin(i * 0.9) * 1.2;
+    const open = 3600 - Math.sin(i * 0.9) * 0.8;
+    return {
+      time: baseTime + i * 3600 * 1000,
+      open,
+      high: Math.max(open, close) + 1.0,
+      low: Math.min(open, close) - 1.0,
+      close,
+      volume: 100,
+    };
+  });
+  const flatReport = buildFiveRuleSystem(flatCandles, 'XAUUSD', flatCandles[flatCandles.length - 1].close, 0, 'H1');
+  const ktFlat = flatReport.kTrend!;
+  assert.equal(ktFlat.ma30Slope, 'FLAT');
+  assert.equal(ktFlat.regime, 'RANGE_CHOP');
+});
+
+
 

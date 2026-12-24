@@ -1,4 +1,5 @@
 import {
+  Activity,
   AlertTriangle,
   ArrowDownRight,
   ArrowUpRight,
@@ -116,14 +117,14 @@ export function FiveRuleSystemPanel({
   onOpenTerminal?: () => void;
 }) {
   const [selectedId, setSelectedId] = useState<'01' | '02' | '03' | '04' | '05'>('01');
-  const [studyTab, setStudyTab] = useState<'rule' | 'zone' | 'm5' | 'gates' | 'audit' | 'assistant'>(
-    timeframe === 'M5' ? 'm5' : 'zone'
+  const [studyTab, setStudyTab] = useState<'rule' | 'zone' | 'ktrend' | 'm5' | 'gates' | 'audit' | 'assistant'>(
+    timeframe === 'M5' ? 'm5' : 'ktrend'
   );
   const drawerRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     setStudyTab((prev) =>
-      prev === 'assistant' ? 'assistant' : timeframe === 'M5' ? 'm5' : 'zone'
+      prev === 'assistant' ? 'assistant' : timeframe === 'M5' ? 'm5' : 'ktrend'
     );
   }, [timeframe]);
 
@@ -455,6 +456,7 @@ export function FiveRuleSystemPanel({
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.06] bg-[#090B0E] px-3 py-2">
             <div className="flex flex-wrap items-center gap-1">
               {[
+                { id: 'ktrend' as const, label: 'K Trend' },
                 { id: 'zone' as const, label: 'Zone Lock' },
                 { id: 'rule' as const, label: 'Rule Deep Study' },
                 { id: 'm5' as const, label: timeframe === 'M5' ? 'M5 Shield (Active)' : 'M5 Shield' },
@@ -478,6 +480,7 @@ export function FiveRuleSystemPanel({
                 >
                   {t.id === 'assistant' && <Sparkles className="h-3 w-3" />}
                   {t.id === 'zone' && <Lock className="h-3 w-3" />}
+                  {t.id === 'ktrend' && <Activity className="h-3 w-3" />}
                   {t.label}
                 </button>
               ))}
@@ -485,6 +488,20 @@ export function FiveRuleSystemPanel({
 
             {/* Compact Live Gate Status Strip (zero-pill unboxed readouts) */}
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-[10px]">
+              {report.kTrend && (
+                <span
+                  className={
+                    report.kTrend.score >= 22
+                      ? 'text-emerald-400 font-bold'
+                      : report.kTrend.score <= -22
+                      ? 'text-rose-400 font-bold'
+                      : 'text-slate-300'
+                  }
+                >
+                  K-TREND: {report.kTrend.regime.replace('_', ' ')} ({report.kTrend.score >= 0 ? '+' : ''}
+                  {report.kTrend.score})
+                </span>
+              )}
               {report.zoneLock && (
                 <span
                   className={
@@ -565,6 +582,232 @@ export function FiveRuleSystemPanel({
           </div>
 
           <div className="p-4 space-y-3">
+            {studyTab === 'ktrend' && report.kTrend && (() => {
+              const kt = report.kTrend;
+              const isBull = kt.score >= 22;
+              const isBear = kt.score <= -22;
+              const gaugeLeft = kt.score < 0 ? 50 + kt.score / 2 : 50;
+              const gaugeWidth = Math.abs(kt.score) / 2;
+              return (
+                <div className="space-y-4">
+                  {/* K Trend Header */}
+                  <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between border-b border-white/[0.06] pb-3.5">
+                    <div className="space-y-1 min-w-0">
+                      <div className="flex flex-wrap items-center gap-2 text-xs">
+                        <Activity
+                          className={`h-4 w-4 shrink-0 ${
+                            isBull ? 'text-emerald-400' : isBear ? 'text-rose-400' : 'text-amber-400'
+                          }`}
+                        />
+                        <span className="font-display text-sm font-bold text-white">
+                          K Trend Deep Analyzer
+                        </span>
+                        <span className="text-slate-600">·</span>
+                        <span
+                          className={`font-mono text-[11px] font-bold ${
+                            isBull ? 'text-emerald-400' : isBear ? 'text-rose-400' : 'text-slate-300'
+                          }`}
+                        >
+                          {kt.regime.replace('_', ' ')} ({kt.score >= 0 ? '+' : ''}
+                          {kt.score})
+                        </span>
+                        <span className="text-slate-600">·</span>
+                        <span className="font-mono text-[10.5px] text-amber-300">
+                          {kt.reactionBias.replace('_', ' ')}
+                        </span>
+                      </div>
+                      <p className="text-xs text-slate-300 leading-relaxed">
+                        {kt.actionSummary}
+                      </p>
+                    </div>
+
+                    {/* Strength Gauge & Exhaustion Fuel */}
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 shrink-0 sm:w-[320px] sm:border-l sm:border-white/[0.08] sm:pl-5">
+                      <div className="space-y-1.5">
+                        <div className="flex justify-between font-mono text-[10px] text-slate-400">
+                          <span>Trend Force</span>
+                          <span className={isBull ? 'text-emerald-400' : isBear ? 'text-rose-400' : 'text-slate-300'}>
+                            {kt.score >= 0 ? '+' : ''}{kt.score}
+                          </span>
+                        </div>
+                        <div className="relative h-2 w-full rounded-full bg-white/[0.08] overflow-hidden">
+                          <div className="absolute left-1/2 top-0 bottom-0 w-px bg-white/30" />
+                          <div
+                            className={`absolute top-0 bottom-0 rounded-full ${
+                              kt.score >= 0 ? 'bg-emerald-400' : 'bg-rose-400'
+                            }`}
+                            style={{ left: `${gaugeLeft}%`, width: `${gaugeWidth}%` }}
+                          />
+                        </div>
+                      </div>
+                      <div className="space-y-1.5">
+                        <div className="flex justify-between font-mono text-[10px] text-slate-400">
+                          <span>Range Used</span>
+                          <span
+                            className={
+                              kt.exhaustionState === 'EXHAUSTED'
+                                ? 'text-rose-400 font-bold'
+                                : kt.exhaustionState === 'MATURE'
+                                ? 'text-amber-300'
+                                : 'text-emerald-400'
+                            }
+                          >
+                            {kt.dailyRangeUsedPct}% · {kt.exhaustionState}
+                          </span>
+                        </div>
+                        <div className="h-2 w-full rounded-full bg-white/[0.08] overflow-hidden">
+                          <div
+                            className={`h-full rounded-full ${
+                              kt.exhaustionState === 'EXHAUSTED'
+                                ? 'bg-rose-500'
+                                : kt.exhaustionState === 'MATURE'
+                                ? 'bg-amber-400'
+                                : 'bg-emerald-400'
+                            }`}
+                            style={{ width: `${Math.min(100, kt.dailyRangeUsedPct)}%` }}
+                          />
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* 4 Key K Trend Readouts */}
+                  <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 font-mono text-[11px] tabular-nums">
+                    <div className="border-b border-white/[0.06] pb-2">
+                      <div className="font-sans text-[10px] text-slate-400">Active Ladder Zone</div>
+                      <div className="mt-0.5 font-sans text-xs font-semibold text-white truncate">
+                        {kt.activeBandLabel}
+                      </div>
+                    </div>
+                    <div className="border-b border-white/[0.06] pb-2">
+                      <div className="font-sans text-[10px] text-slate-400">30MA Slope</div>
+                      <div
+                        className={`mt-0.5 font-bold ${
+                          kt.ma30Slope === 'RISING'
+                            ? 'text-emerald-400'
+                            : kt.ma30Slope === 'FALLING'
+                            ? 'text-rose-400'
+                            : 'text-slate-300'
+                        }`}
+                      >
+                        {kt.ma30Slope} ({kt.ma30SlopePct >= 0 ? '+' : ''}
+                        {kt.ma30SlopePct}%)
+                      </div>
+                    </div>
+                    <div className="border-b border-white/[0.06] pb-2">
+                      <div className="font-sans text-[10px] text-slate-400">ATR Volatility Regime</div>
+                      <div
+                        className={`mt-0.5 font-bold ${
+                          kt.atrRegime === 'EXPANDING'
+                            ? 'text-emerald-400'
+                            : kt.atrRegime === 'COMPRESSED'
+                            ? 'text-amber-300'
+                            : 'text-sky-300'
+                        }`}
+                      >
+                        {kt.atrRegime} ({kt.atrRatio}×)
+                      </div>
+                    </div>
+                    <div className="border-b border-white/[0.06] pb-2">
+                      <div className="font-sans text-[10px] text-slate-400">Next Magnet Targets</div>
+                      <div className="mt-0.5 font-bold text-white truncate">
+                        <span className="text-emerald-400">↑{kt.nextUpLevel.id}</span>
+                        <span className="text-slate-600 mx-1">/</span>
+                        <span className="text-rose-400">↓{kt.nextDownLevel.id}</span>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Warnings (only when triggered) */}
+                  {kt.warnings.length > 0 && (
+                    <div className="space-y-1 text-xs text-amber-200 border-b border-amber-400/20 pb-2.5">
+                      {kt.warnings.map((w, idx) => (
+                        <div key={idx} className="flex items-start gap-2">
+                          <AlertTriangle className="h-3.5 w-3.5 text-amber-400 shrink-0 mt-0.5" />
+                          <span>{w}</span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  {/* KTR Level Respect & Reaction Matrix */}
+                  <div className="space-y-1.5">
+                    <div className="font-mono text-[10px] uppercase tracking-wider text-slate-400">
+                      KTR Historical Touch &amp; Respect Matrix (Last 90 Closed Bars)
+                    </div>
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-left font-mono text-[11px] tabular-nums">
+                        <thead className="text-slate-500 border-b border-white/[0.06]">
+                          <tr>
+                            <th className="py-1.5 pr-3 font-medium">Level</th>
+                            <th className="py-1.5 pr-3 font-medium">Price</th>
+                            <th className="py-1.5 pr-3 font-medium">Role</th>
+                            <th className="py-1.5 pr-3 font-medium">Dist</th>
+                            <th className="py-1.5 pr-3 font-medium">Touches</th>
+                            <th className="py-1.5 pr-3 font-medium">Bounce / Break</th>
+                            <th className="py-1.5 font-medium">Respect %</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-white/[0.05] text-slate-300">
+                          {kt.levelMatrix.map((row) => (
+                            <tr key={row.id}>
+                              <td
+                                className={`py-1.5 pr-3 font-bold ${
+                                  row.id.includes('2')
+                                    ? 'text-yellow-300'
+                                    : row.id.includes('1')
+                                    ? 'text-green-400'
+                                    : 'text-white'
+                                }`}
+                              >
+                                {row.id}
+                              </td>
+                              <td className="py-1.5 pr-3 text-white">{fmt(row.price, symbol)}</td>
+                              <td
+                                className={`py-1.5 pr-3 text-[10px] ${
+                                  row.role === 'SUPPORT'
+                                    ? 'text-emerald-400'
+                                    : row.role === 'RESISTANCE'
+                                    ? 'text-rose-400'
+                                    : 'text-amber-300'
+                                }`}
+                              >
+                                {row.role}
+                              </td>
+                              <td className="py-1.5 pr-3">
+                                {row.distancePct >= 0 ? '+' : ''}
+                                {row.distancePct.toFixed(2)}% ({row.distanceAtr >= 0 ? '+' : ''}
+                                {row.distanceAtr}×)
+                              </td>
+                              <td className="py-1.5 pr-3">{row.touches}</td>
+                              <td className="py-1.5 pr-3">
+                                <span className="text-emerald-400">{row.bounces}</span>
+                                <span className="text-slate-600"> / </span>
+                                <span className="text-rose-400">{row.breaks}</span>
+                              </td>
+                              <td
+                                className={`py-1.5 font-bold ${
+                                  row.touches === 0
+                                    ? 'text-slate-500'
+                                    : row.respectRatePct >= 60
+                                    ? 'text-emerald-400'
+                                    : row.respectRatePct >= 40
+                                    ? 'text-amber-300'
+                                    : 'text-rose-400'
+                                }`}
+                              >
+                                {row.touches === 0 ? '—' : `${row.respectRatePct}%`}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                </div>
+              );
+            })()}
+
             {studyTab === 'zone' && report.zoneLock && (
               <div className="space-y-4">
                 <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between border-b border-white/[0.06] pb-3.5">

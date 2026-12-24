@@ -640,9 +640,43 @@ export interface FiveRuleSystemReport {
     }>;
   };
   zoneLock?: ZoneLockState;
+  kTrend?: KTrendReport;
   rules: FiveRuleItem[];
   bars: FiveRuleChartBar[];
   updatedAt: number;
+}
+
+export interface KTrendLevelStat {
+  id: 'KTR+2' | 'KTR+1' | 'OP' | 'KTR-1' | 'KTR-2';
+  price: number;
+  distancePct: number;
+  distanceAtr: number;
+  position: 'ABOVE' | 'BELOW' | 'AT';
+  touches: number;
+  bounces: number;
+  breaks: number;
+  respectRatePct: number;
+  role: 'RESISTANCE' | 'SUPPORT' | 'PIVOT';
+}
+
+export interface KTrendReport {
+  regime: 'STRONG_UPTREND' | 'UPTREND' | 'RANGE_CHOP' | 'DOWNTREND' | 'STRONG_DOWNTREND';
+  score: number; // -100..+100
+  strengthPct: number; // 0..100
+  activeBand: string;
+  activeBandLabel: string;
+  ma30Slope: 'RISING' | 'FLAT' | 'FALLING';
+  ma30SlopePct: number;
+  atrRegime: 'EXPANDING' | 'NORMAL' | 'COMPRESSED';
+  atrRatio: number;
+  dailyRangeUsedPct: number;
+  exhaustionState: 'FRESH' | 'MATURE' | 'EXHAUSTED';
+  reactionBias: 'CONTINUATION' | 'MEAN_REVERSION' | 'RANGE_WAIT' | 'SQUEEZE_WATCH';
+  nextUpLevel: { id: string; price: number; distancePct: number; distanceAtr: number };
+  nextDownLevel: { id: string; price: number; distancePct: number; distanceAtr: number };
+  levelMatrix: KTrendLevelStat[];
+  warnings: string[];
+  actionSummary: string;
 }
 
 export interface ZoneLockCheck {

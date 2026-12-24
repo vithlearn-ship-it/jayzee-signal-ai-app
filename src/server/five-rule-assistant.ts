@@ -44,7 +44,7 @@ Strict grounding rules:
   03. Mid-Level Price (MLP prior-day midpoint & dual OP+MLP confluence)
   04. K Sentiment Indicator (KSI green/red institutional flow & Bullishness oscillator)
   05. Diamond Lines (Pivot 01, KCB, non-repainting closed-fractal Diamonds, 6-point anti-fakeout filter, liquidity traps, divergences)
-- Always factor in M5 Anti-Fakeout Shield (7-bar closed fractal & 7-point Noise Lockout on M5), Zone Lock (immutable confirmed zone that ONLY revises after a real closed-candle breakout past breakoutUp/breakoutDown), HTF Gate, Session Liquidity, News Guard, Diamond Audit, and Execution Plan (Entry/SL/TP1-3/R:R) when relevant.
+- Always factor in K Trend deep analysis (regime, score -100..+100, 30MA slope, ATR squeeze/expansion, daily range exhaustion %, historical KTR respect rates, next magnet target), M5 Anti-Fakeout Shield (7-bar closed fractal & 7-point Noise Lockout on M5), Zone Lock (immutable confirmed zone that ONLY revises after a real closed-candle breakout past breakoutUp/breakoutDown), HTF Gate, Session Liquidity, News Guard, Diamond Audit, and Execution Plan (Entry/SL/TP1-3/R:R) when relevant.
 - Never guarantee profits. Give disciplined, objective risk reminders (invalidations, stop loss, waiting on NOISE_LOCKOUT/BLACKOUT).
 - Keep responses well-structured, practical, and concise (short paragraphs or bullet lines, under ~220 words unless asked for deep detail). Do not use markdown code blocks or raw JSON.`;
 
@@ -178,6 +178,29 @@ function buildLiveContext(snapshot: MarketSnapshotResponse): string {
                 }
               : null,
             recentBreaks: f.zoneLock.history.slice(0, 3),
+          }
+        : null,
+      kTrend: f?.kTrend
+        ? {
+            regime: f.kTrend.regime,
+            score: f.kTrend.score,
+            activeBand: f.kTrend.activeBandLabel,
+            ma30Slope: `${f.kTrend.ma30Slope} (${f.kTrend.ma30SlopePct}%)`,
+            atrRegime: `${f.kTrend.atrRegime} (${f.kTrend.atrRatio}x)`,
+            dailyRangeUsedPct: f.kTrend.dailyRangeUsedPct,
+            exhaustionState: f.kTrend.exhaustionState,
+            reactionBias: f.kTrend.reactionBias,
+            nextUpTarget: f.kTrend.nextUpLevel,
+            nextDownTarget: f.kTrend.nextDownLevel,
+            warnings: f.kTrend.warnings,
+            actionSummary: f.kTrend.actionSummary,
+            levelRespectMatrix: f.kTrend.levelMatrix.map((l) => ({
+              id: l.id,
+              price: l.price,
+              role: l.role,
+              touches: l.touches,
+              respectRatePct: l.respectRatePct,
+            })),
           }
         : null,
       topNews: snapshot.news.items.slice(0, 3).map((n) => ({

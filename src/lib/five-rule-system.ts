@@ -1,4 +1,5 @@
 import { calcATR, calcEMASeries, clamp, roundPrice } from './indicators.ts';
+import { buildKTrendReport } from './k-trend.ts';
 import type {
   Candle,
   FiveRuleChartBar,
@@ -1300,6 +1301,18 @@ export function buildFiveRuleSystem(
     diamondAudit,
     tradeMap,
     m5Guard,
+    kTrend: buildKTrendReport({
+      candles,
+      symbol,
+      spotPrice: safeSpot,
+      opPrice,
+      ktrLevels,
+      prevRange,
+      bullMaCount: lastBullMaCount,
+      ma30Series,
+      ksiScore,
+      atr,
+    }),
     rules,
     bars,
     updatedAt: Date.now(),
