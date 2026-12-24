@@ -10,16 +10,24 @@ import type {
 
 const MA_RIBBON_PERIODS = [5, 8, 10, 13, 18, 21, 26, 30, 34, 50];
 
-function formatBarLabel(timeMs: number): string {
+function formatBarLabel(timeMs: number, timeframe?: string): string {
   const d = new Date(timeMs);
-  return `${String(d.getUTCHours()).padStart(2, '0')}:${String(d.getUTCMinutes()).padStart(2, '0')}`;
+  const hh = String(d.getUTCHours()).padStart(2, '0');
+  const mm = String(d.getUTCMinutes()).padStart(2, '0');
+  if (timeframe === 'D1' || timeframe === 'H4') {
+    const mon = d.toLocaleString('en-US', { month: 'short', timeZone: 'UTC' });
+    const day = String(d.getUTCDate()).padStart(2, '0');
+    return timeframe === 'D1' ? `${mon} ${day}` : `${mon} ${day} ${hh}:00`;
+  }
+  return `${hh}:${mm}`;
 }
 
 export function buildFiveRuleSystem(
   candles: Candle[],
   symbol: SymbolPair,
   spotPrice: number,
-  footprintSessionDelta = 0
+  footprintSessionDelta = 0,
+  timeframe?: string
 ): FiveRuleSystemReport {
   const safeSpot =
     Number.isFinite(spotPrice) && spotPrice > 0
@@ -213,8 +221,8 @@ export function buildFiveRuleSystem(
   const upsideTarget = roundPrice(Math.max(recentHigh, safeSpot + atr * 2.2), symbol);
   const downsideTarget = roundPrice(Math.min(recentLow, safeSpot - atr * 2.2), symbol);
 
-  // Build last 34 chart bars for interactive 3-pane visualization
-  const chartSliceStart = Math.max(0, candles.length - 34);
+  // Build up to last 90 real API chart bars for interactive zoomable multi-pane visualization
+  const chartSliceStart = Math.max(0, candles.length - 90);
   const bars: FiveRuleChartBar[] = [];
 
   for (let i = chartSliceStart; i < candles.length; i++) {
@@ -254,7 +262,7 @@ export function buildFiveRuleSystem(
 
     bars.push({
       time: bar.time,
-      label: formatBarLabel(bar.time),
+      label: formatBarLabel(bar.time, timeframe),
       open: roundPrice(bar.open, symbol),
       high: roundPrice(bar.high, symbol),
       low: roundPrice(bar.low, symbol),

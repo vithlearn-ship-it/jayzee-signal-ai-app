@@ -126,6 +126,10 @@ export default function App() {
             sseConnected={sseConnected}
             onOpenPerformance={() => setActivePage('performance')}
             onOpenAIModule={openAIModule}
+            onOpenFiveRuleTerminal={() => {
+              setActivePage('op_terminal');
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }}
           />
         )}
         {activePage === 'op_terminal' && (

@@ -3,16 +3,18 @@ import {
   ArrowUpRight,
   Diamond,
   Layers,
+  Maximize2,
   Minus,
 } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import type {
-  FiveRuleChartBar,
   FiveRuleSystemReport,
   FiveRuleVerdict,
   SymbolPair,
+  TickerSnapshot,
   Timeframe,
 } from '../lib/types.ts';
+import { FiveRuleTradingChart } from './FiveRuleTradingChart.tsx';
 
 function fmt(val: number, symbol: SymbolPair): string {
   return val.toLocaleString('en-US', {
@@ -72,494 +74,10 @@ function statusColor(status: 'BULLISH' | 'BEARISH' | 'NEUTRAL'): string {
   return 'text-slate-400';
 }
 
-function FiveRuleMultiPaneChart({
-  report,
-  symbol,
-  activeKey,
-}: {
-  report: FiveRuleSystemReport;
-  symbol: SymbolPair;
-  activeKey: 'op' | 'ccry' | 'mlp' | 'ksi' | 'diamond';
-}) {
-  const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
-  const bars = report.bars;
-
-  const dims = useMemo(() => {
-    const width = 920;
-    const priceTop = 24;
-    const priceHeight = 250;
-    const ksiTop = priceTop + priceHeight + 28;
-    const ksiHeight = 76;
-    const bullTop = ksiTop + ksiHeight + 24;
-    const bullHeight = 64;
-    const height = bullTop + bullHeight + 26;
-    const leftPad = 14;
-    const rightPad = 76;
-    const plotW = width - leftPad - rightPad;
-
-    const prices: number[] = [];
-    for (const b of bars) {
-      prices.push(b.high, b.low, b.ma30);
-    }
-    prices.push(report.op.price, report.mlp.price, report.diamond.activeLine);
-    if (activeKey === 'op') {
-      prices.push(report.op.ktrLevels.up1, report.op.ktrLevels.down1);
-    }
-    if (activeKey === 'diamond') {
-      prices.push(report.diamond.resistanceLine, report.diamond.supportLine);
-    }
-
-    const rawMin = Math.min(...prices);
-    const rawMax = Math.max(...prices);
-    const span = Math.max(rawMax - rawMin, rawMax * 0.002 || 1);
-    const minP = rawMin - span * 0.08;
-    const maxP = rawMax + span * 0.08;
-
-    const yForPrice = (p: number) =>
-      priceTop + ((maxP - p) / Math.max(maxP - minP, 1e-6)) * priceHeight;
-
-    const step = bars.length > 0 ? plotW / bars.length : plotW;
-    const xForIdx = (i: number) => leftPad + step * i + step / 2;
-
-    return {
-      width,
-      height,
-      leftPad,
-      rightPad,
-      plotW,
-      priceTop,
-      priceHeight,
-      ksiTop,
-      ksiHeight,
-      bullTop,
-      bullHeight,
-      minP,
-      maxP,
-      step,
-      yForPrice,
-      xForIdx,
-    };
-  }, [bars, report, activeKey]);
-
-  const ma30Path = useMemo(() => {
-    if (bars.length === 0) return '';
-    return bars
-      .map(
-        (b, i) =>
-          `${i === 0 ? 'M' : 'L'} ${dims.xForIdx(i).toFixed(1)} ${dims.yForPrice(b.ma30).toFixed(1)}`
-      )
-      .join(' ');
-  }, [bars, dims]);
-
-  const hoveredBar: FiveRuleChartBar | null =
-    hoveredIdx !== null && bars[hoveredIdx] ? bars[hoveredIdx] : bars[bars.length - 1] ?? null;
-
-  const yOP = dims.yForPrice(report.op.price);
-  const yMLP = dims.yForPrice(report.mlp.price);
-  const yDiamond = dims.yForPrice(report.diamond.activeLine);
-  const yKtrUp1 = dims.yForPrice(report.op.ktrLevels.up1);
-  const yKtrDn1 = dims.yForPrice(report.op.ktrLevels.down1);
-
-  const priceTicks = useMemo(() => {
-    const count = 5;
-    const arr: number[] = [];
-    for (let i = 0; i < count; i++) {
-      arr.push(dims.maxP - ((dims.maxP - dims.minP) * i) / (count - 1));
-    }
-    return arr;
-  }, [dims.maxP, dims.minP]);
-
-  if (bars.length === 0) {
-    return (
-      <div className="flex h-[320px] items-center justify-center rounded-lg border border-white/[0.06] bg-[#090B0E] text-xs text-slate-500">
-        Waiting for sufficient live candles to render the 5-Rule chart.
-      </div>
-    );
-  }
-
-  return (
-    <div className="rounded-lg border border-white/[0.08] bg-[#080A0F] p-2 sm:p-3 space-y-2">
-      {/* Compact Interactive Hover Readout Strip */}
-      {hoveredBar && (
-        <div className="flex flex-wrap items-center justify-between gap-2 px-1.5 font-mono text-[10px] sm:text-[11px] text-slate-400 tabular-nums">
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-            <span className="text-slate-300 font-semibold">{hoveredBar.label} UTC</span>
-            <span>O {fmt(hoveredBar.open, symbol)}</span>
-            <span>H {fmt(hoveredBar.high, symbol)}</span>
-            <span>L {fmt(hoveredBar.low, symbol)}</span>
-            <span className="text-white font-semibold">C {fmt(hoveredBar.close, symbol)}</span>
-            <span
-              className={
-                hoveredBar.candleColor === 'YELLOW'
-                  ? 'text-yellow-300'
-                  : hoveredBar.candleColor === 'RED'
-                  ? 'text-rose-400'
-                  : 'text-slate-400'
-              }
-            >
-              {hoveredBar.candleColor} ({hoveredBar.bullMaCount}/10)
-            </span>
-          </div>
-          <div className="flex items-center gap-3">
-            <span
-              className={
-                hoveredBar.ksiBias === 'GREEN' ? 'text-emerald-400' : 'text-rose-400'
-              }
-            >
-              KSI {hoveredBar.ksiValue >= 0 ? '+' : ''}
-              {hoveredBar.ksiValue.toFixed(0)}
-            </span>
-            <span className="text-sky-400">
-              Strength {Math.abs(hoveredBar.bullishness)}%
-            </span>
-          </div>
-        </div>
-      )}
-
-      {/* Multi-Pane SVG Chart */}
-      <div className="w-full overflow-hidden">
-        <svg
-          viewBox={`0 0 ${dims.width} ${dims.height}`}
-          className="w-full h-auto select-none block"
-          onMouseLeave={() => setHoveredIdx(null)}
-        >
-          {/* Subtle grid */}
-          {priceTicks.map((tick, idx) => {
-            const y = dims.yForPrice(tick);
-            return (
-              <g key={idx}>
-                <line
-                  x1={dims.leftPad}
-                  x2={dims.width - dims.rightPad}
-                  y1={y}
-                  y2={y}
-                  stroke="rgba(255,255,255,0.05)"
-                  strokeWidth={1}
-                />
-                <text
-                  x={dims.width - dims.rightPad + 6}
-                  y={y + 3}
-                  fill="#64748b"
-                  fontSize="10"
-                  fontFamily="JetBrains Mono, monospace"
-                >
-                  {fmt(tick, symbol)}
-                </text>
-              </g>
-            );
-          })}
-
-          {/* KTR-1 guides when viewing Rule 01 */}
-          {activeKey === 'op' && (
-            <>
-              <line
-                x1={dims.leftPad}
-                x2={dims.width - dims.rightPad}
-                y1={yKtrUp1}
-                y2={yKtrUp1}
-                stroke="#4ade80"
-                strokeWidth={1}
-                strokeDasharray="4 4"
-                opacity={0.55}
-              />
-              <text
-                x={dims.leftPad + 4}
-                y={Math.max(dims.priceTop + 10, yKtrUp1 - 4)}
-                fill="#4ade80"
-                fontSize="9"
-                fontFamily="JetBrains Mono, monospace"
-              >
-                KTR-1+ {fmt(report.op.ktrLevels.up1, symbol)}
-              </text>
-              <line
-                x1={dims.leftPad}
-                x2={dims.width - dims.rightPad}
-                y1={yKtrDn1}
-                y2={yKtrDn1}
-                stroke="#facc15"
-                strokeWidth={1}
-                strokeDasharray="4 4"
-                opacity={0.55}
-              />
-              <text
-                x={dims.leftPad + 4}
-                y={Math.min(dims.priceTop + dims.priceHeight - 4, yKtrDn1 + 11)}
-                fill="#facc15"
-                fontSize="9"
-                fontFamily="JetBrains Mono, monospace"
-              >
-                KTR-1− {fmt(report.op.ktrLevels.down1, symbol)}
-              </text>
-            </>
-          )}
-
-          {/* Opening Price (OP) white anchor line */}
-          <line
-            x1={dims.leftPad}
-            x2={dims.width - dims.rightPad}
-            y1={yOP}
-            y2={yOP}
-            stroke="#f8fafc"
-            strokeWidth={activeKey === 'op' ? 2 : 1.2}
-            opacity={activeKey === 'op' ? 0.95 : 0.65}
-          />
-          <rect
-            x={dims.width - dims.rightPad + 2}
-            y={yOP - 8}
-            width={68}
-            height={16}
-            rx={3}
-            fill="#f8fafc"
-          />
-          <text
-            x={dims.width - dims.rightPad + 6}
-            y={yOP + 3}
-            fill="#090b0e"
-            fontSize="9"
-            fontWeight="700"
-            fontFamily="JetBrains Mono, monospace"
-          >
-            OP {fmt(report.op.price, symbol)}
-          </text>
-
-          {/* Mid-Level Price (MLP) amber line */}
-          <line
-            x1={dims.leftPad}
-            x2={dims.width - dims.rightPad}
-            y1={yMLP}
-            y2={yMLP}
-            stroke="#f59e0b"
-            strokeWidth={activeKey === 'mlp' ? 2 : 1.1}
-            strokeDasharray="6 3"
-            opacity={activeKey === 'mlp' ? 0.95 : 0.6}
-          />
-          <text
-            x={dims.leftPad + 6}
-            y={Math.max(dims.priceTop + 12, yMLP - 4)}
-            fill="#fbbf24"
-            fontSize="9"
-            fontWeight="700"
-            fontFamily="JetBrains Mono, monospace"
-          >
-            MLP {fmt(report.mlp.price, symbol)}
-          </text>
-
-          {/* Diamond Breakout Line */}
-          <line
-            x1={dims.leftPad}
-            x2={dims.width - dims.rightPad}
-            y1={yDiamond}
-            y2={yDiamond}
-            stroke="#22d3ee"
-            strokeWidth={activeKey === 'diamond' ? 2.2 : 1.1}
-            strokeDasharray="3 3"
-            opacity={activeKey === 'diamond' ? 0.95 : 0.55}
-          />
-          {activeKey === 'diamond' && (
-            <text
-              x={dims.leftPad + 120}
-              y={Math.max(dims.priceTop + 12, yDiamond - 4)}
-              fill="#22d3ee"
-              fontSize="9"
-              fontWeight="700"
-              fontFamily="JetBrains Mono, monospace"
-            >
-              DIAMOND {fmt(report.diamond.activeLine, symbol)}
-            </text>
-          )}
-
-          {/* MA30 trend curve */}
-          <path
-            d={ma30Path}
-            fill="none"
-            stroke="#22c55e"
-            strokeWidth={activeKey === 'ccry' ? 2.2 : 1.4}
-            opacity={activeKey === 'ccry' ? 0.95 : 0.7}
-          />
-
-          {/* Yellow / Red Momentum Candlesticks + Diamond Swing Markers */}
-          {bars.map((b, i) => {
-            const x = dims.xForIdx(i);
-            const candleW = Math.max(4, Math.min(13, dims.step * 0.62));
-            const yHigh = dims.yForPrice(b.high);
-            const yLow = dims.yForPrice(b.low);
-            const yOpen = dims.yForPrice(b.open);
-            const yClose = dims.yForPrice(b.close);
-            const bodyTop = Math.min(yOpen, yClose);
-            const bodyH = Math.max(2, Math.abs(yClose - yOpen));
-            const color =
-              b.candleColor === 'YELLOW'
-                ? '#facc15'
-                : b.candleColor === 'RED'
-                ? '#ef4444'
-                : '#94a3b8';
-            const isHovered = hoveredIdx === i;
-
-            return (
-              <g
-                key={b.time}
-                onMouseEnter={() => setHoveredIdx(i)}
-                className="cursor-crosshair"
-              >
-                {/* Hover column highlight */}
-                {isHovered && (
-                  <rect
-                    x={x - dims.step / 2}
-                    y={dims.priceTop}
-                    width={dims.step}
-                    height={dims.height - dims.priceTop - 22}
-                    fill="rgba(255,255,255,0.04)"
-                  />
-                )}
-                {/* Wick */}
-                <line
-                  x1={x}
-                  x2={x}
-                  y1={yHigh}
-                  y2={yLow}
-                  stroke={color}
-                  strokeWidth={1.3}
-                />
-                {/* Body */}
-                <rect
-                  x={x - candleW / 2}
-                  y={bodyTop}
-                  width={candleW}
-                  height={bodyH}
-                  rx={1}
-                  fill={color}
-                  opacity={isHovered ? 1 : 0.92}
-                />
-                {/* Diamond swing marker */}
-                {b.diamondMarker && (
-                  <polygon
-                    points={
-                      b.diamondMarker === 'BULL'
-                        ? `${x},${yLow + 5} ${x + 4},${yLow + 9} ${x},${yLow + 13} ${x - 4},${yLow + 9}`
-                        : `${x},${yHigh - 13} ${x + 4},${yHigh - 9} ${x},${yHigh - 5} ${x - 4},${yHigh - 9}`
-                    }
-                    fill={b.diamondMarker === 'BULL' ? '#22d3ee' : '#fb923c'}
-                  />
-                )}
-              </g>
-            );
-          })}
-
-          {/* Separator & Pane 2: Institutional Flow (KSI Green/Red Histogram) */}
-          <line
-            x1={dims.leftPad}
-            x2={dims.width - dims.rightPad}
-            y1={dims.ksiTop - 10}
-            y2={dims.ksiTop - 10}
-            stroke="rgba(255,255,255,0.12)"
-            strokeWidth={1}
-          />
-          <text
-            x={dims.leftPad + 2}
-            y={dims.ksiTop + 2}
-            fill={activeKey === 'ksi' ? '#34d399' : '#94a3b8'}
-            fontSize="10"
-            fontWeight="700"
-            fontFamily="JetBrains Mono, monospace"
-          >
-            INSTITUTIONAL FLOW (KSI) · GREEN = BUY · RED = SELL
-          </text>
-          {bars.map((b, i) => {
-            const x = dims.xForIdx(i);
-            const barW = Math.max(3, Math.min(11, dims.step * 0.56));
-            const h = (b.ksiMagnitude / 4) * (dims.ksiHeight - 16);
-            const y = dims.ksiTop + dims.ksiHeight - h;
-            return (
-              <rect
-                key={`ksi-${b.time}`}
-                x={x - barW / 2}
-                y={y}
-                width={barW}
-                height={Math.max(2, h)}
-                fill={b.ksiBias === 'GREEN' ? '#16a34a' : '#dc2626'}
-                opacity={activeKey === 'ksi' || hoveredIdx === i ? 1 : 0.85}
-                onMouseEnter={() => setHoveredIdx(i)}
-              />
-            );
-          })}
-
-          {/* Separator & Pane 3: Bullishness / Trend Strength Oscillator */}
-          <line
-            x1={dims.leftPad}
-            x2={dims.width - dims.rightPad}
-            y1={dims.bullTop - 8}
-            y2={dims.bullTop - 8}
-            stroke="rgba(255,255,255,0.12)"
-            strokeWidth={1}
-          />
-          <text
-            x={dims.leftPad + 2}
-            y={dims.bullTop + 4}
-            fill="#60a5fa"
-            fontSize="10"
-            fontWeight="700"
-            fontFamily="JetBrains Mono, monospace"
-          >
-            BULLISHNESS &amp; TREND STRENGTH
-          </text>
-          {bars.map((b, i) => {
-            const x = dims.xForIdx(i);
-            const barW = Math.max(3, Math.min(12, dims.step * 0.68));
-            const strength = Math.abs(b.bullishness) / 100;
-            const h = strength * (dims.bullHeight - 16);
-            const topY = dims.bullTop + 12;
-            const tipColor =
-              b.bullishnessColor === 'LIME'
-                ? '#a3e635'
-                : b.bullishnessColor === 'AMBER'
-                ? '#f97316'
-                : '#3b82f6';
-            return (
-              <g key={`bull-${b.time}`} onMouseEnter={() => setHoveredIdx(i)}>
-                <rect
-                  x={x - barW / 2}
-                  y={topY}
-                  width={barW}
-                  height={Math.max(4, h)}
-                  fill="#2563eb"
-                  opacity={hoveredIdx === i ? 1 : 0.82}
-                />
-                {b.bullishnessColor !== 'BLUE' && (
-                  <rect
-                    x={x - barW / 2}
-                    y={topY + Math.max(4, h) - 5}
-                    width={barW}
-                    height={5}
-                    fill={tipColor}
-                  />
-                )}
-              </g>
-            );
-          })}
-
-          {/* Time axis labels */}
-          {bars
-            .filter((_, i) => i % 6 === 0 || i === bars.length - 1)
-            .map((b) => {
-              const idx = bars.indexOf(b);
-              return (
-                <text
-                  key={`t-${b.time}`}
-                  x={dims.xForIdx(idx)}
-                  y={dims.height - 6}
-                  textAnchor="middle"
-                  fill="#64748b"
-                  fontSize="9"
-                  fontFamily="JetBrains Mono, monospace"
-                >
-                  {b.label}
-                </text>
-              );
-            })}
-        </svg>
-      </div>
-    </div>
-  );
+function statusDotBg(status: 'BULLISH' | 'BEARISH' | 'NEUTRAL'): string {
+  if (status === 'BULLISH') return 'bg-emerald-400';
+  if (status === 'BEARISH') return 'bg-rose-400';
+  return 'bg-slate-500';
 }
 
 export function FiveRuleSystemPanel({
@@ -567,11 +85,19 @@ export function FiveRuleSystemPanel({
   symbol,
   timeframe,
   spotPrice,
+  liveTicker,
+  sourceLabel,
+  compact = false,
+  onOpenTerminal,
 }: {
   report?: FiveRuleSystemReport;
   symbol: SymbolPair;
   timeframe: Timeframe;
   spotPrice: number;
+  liveTicker?: TickerSnapshot | null;
+  sourceLabel?: string;
+  compact?: boolean;
+  onOpenTerminal?: () => void;
 }) {
   const [selectedId, setSelectedId] = useState<'01' | '02' | '03' | '04' | '05'>('01');
 
@@ -582,159 +108,284 @@ export function FiveRuleSystemPanel({
   const meta = verdictStyle(report.verdict);
   const VerdictIcon = meta.Icon;
 
+  const effectiveSpot =
+    liveTicker && liveTicker.price > 0 ? liveTicker.price : spotPrice;
+  const isBelowOp = effectiveSpot < report.op.price;
+  const ktr1 = isBelowOp ? report.op.ktrLevels.down1 : report.op.ktrLevels.up1;
+  const ktr2 = isBelowOp ? report.op.ktrLevels.down2 : report.op.ktrLevels.up2;
+  const ktr3 = isBelowOp ? report.op.ktrLevels.down3 : report.op.ktrLevels.up3;
+  const pivot02 = isBelowOp ? report.mlp.prevDayHigh : report.mlp.prevDayLow;
+  const neutralCount = Math.max(0, 5 - report.bullCount - report.bearCount);
+  const resolvedSource = liveTicker?.source ?? sourceLabel;
+
   return (
     <section
-      className={`relative overflow-hidden rounded-xl border ${meta.border} bg-[#11151B]`}
+      className={`relative overflow-hidden rounded-xl border ${meta.border} bg-[#11151B] shadow-[0_18px_50px_-28px_rgba(0,0,0,0.85)]`}
     >
       <div className={`h-0.5 w-full bg-gradient-to-r ${meta.topBar}`} />
 
-      <div className="p-5 sm:p-6 space-y-5">
-        {/* Top Banner */}
-        <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between border-b border-white/[0.07] pb-4">
-          <div className="space-y-1">
-            <div className="flex items-center gap-2 text-xs font-medium text-amber-400">
+      <div className="p-4 sm:p-5 space-y-4">
+        {/* Top Unified Banner */}
+        <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between border-b border-white/[0.07] pb-4">
+          <div className="space-y-1 min-w-0">
+            <div className="flex flex-wrap items-center gap-2 text-xs font-medium text-amber-400">
               <Layers className="h-4 w-4 shrink-0" />
-              <span>5-Rule Institutional Signal System</span>
+              <span>Unified 5-Rule Trading System</span>
+              {resolvedSource && (
+                <span className="font-mono text-[10px] text-slate-400">
+                  · {resolvedSource}
+                </span>
+              )}
             </div>
-            <h2 className="font-display text-lg font-bold text-white">
-              {symbol} · {timeframe} — OP, 10-MA Candles, MLP, KSI Flow &amp; Diamond Lines
-            </h2>
+            <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+              <h2 className="font-display text-lg font-bold text-white">
+                <span className={symbol === 'XAUUSD' ? 'text-amber-400' : 'text-orange-400'}>
+                  {symbol}
+                </span>{' '}
+                · {timeframe}
+              </h2>
+              <span className="font-mono text-xl font-bold text-white tabular-nums">
+                ${fmt(effectiveSpot, symbol)}
+              </span>
+              {liveTicker && (
+                <span
+                  className={`font-mono text-xs font-semibold tabular-nums ${
+                    liveTicker.change24hPct >= 0 ? 'text-emerald-400' : 'text-rose-400'
+                  }`}
+                >
+                  {liveTicker.change24hPct >= 0 ? '+' : ''}
+                  {liveTicker.change24hPct.toFixed(2)}%
+                </span>
+              )}
+            </div>
             <p className="text-xs text-slate-400">{report.explanation}</p>
           </div>
 
-          <div className="flex items-center gap-5 shrink-0">
-            <div className="text-right">
-              <div className="text-[11px] text-slate-400">System Verdict</div>
+          <div className="flex flex-wrap items-center gap-4 shrink-0">
+            <div className="text-left lg:text-right">
+              <div className="text-[10px] uppercase tracking-wider text-slate-400">
+                Verdict
+              </div>
               <div
-                className={`inline-flex items-center gap-1 font-display text-2xl font-bold tracking-tight ${meta.accent}`}
+                className={`inline-flex items-center gap-1 font-display text-xl sm:text-2xl font-bold tracking-tight ${meta.accent}`}
               >
                 <VerdictIcon className="h-5 w-5" />
                 {meta.label}
               </div>
             </div>
-            <div className="border-l border-white/[0.1] pl-5 text-right font-mono tabular-nums">
-              <div className="text-[11px] font-sans text-slate-400">Rules Aligned</div>
-              <div className="text-lg font-bold text-white">
+
+            <div className="border-l border-white/[0.1] pl-4 text-left lg:text-right font-mono tabular-nums">
+              <div className="text-[10px] font-sans uppercase tracking-wider text-slate-400">
+                Rules Aligned
+              </div>
+              <div className="text-base sm:text-lg font-bold text-white">
                 {report.alignedCount}/5 · {report.confidence}%
               </div>
+              <div className="mt-1 flex items-center gap-1">
+                {Array.from({ length: report.bullCount }).map((_, idx) => (
+                  <span key={`b-${idx}`} className="h-1.5 w-3 rounded-full bg-emerald-400" />
+                ))}
+                {Array.from({ length: neutralCount }).map((_, idx) => (
+                  <span key={`n-${idx}`} className="h-1.5 w-3 rounded-full bg-slate-600" />
+                ))}
+                {Array.from({ length: report.bearCount }).map((_, idx) => (
+                  <span key={`r-${idx}`} className="h-1.5 w-3 rounded-full bg-rose-400" />
+                ))}
+              </div>
             </div>
+
+            {onOpenTerminal && (
+              <button
+                type="button"
+                onClick={onOpenTerminal}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-amber-400/35 bg-amber-400/10 px-3 py-1.5 text-xs font-semibold text-amber-300 hover:bg-amber-400/20 transition-colors cursor-pointer whitespace-nowrap"
+              >
+                <Maximize2 className="h-3.5 w-3.5" />
+                Full Terminal
+              </button>
+            )}
           </div>
         </div>
 
-        {/* Main 2-Column Layout mirroring the 01-05 rule switcher + chart stage */}
-        <div className="grid gap-5 lg:grid-cols-[295px_1fr] items-start">
-          {/* Left Rail: Clickable 01..05 Rules */}
-          <div className="rounded-lg border border-white/[0.08] bg-[#0B0E14] divide-y divide-white/[0.06] overflow-hidden">
-            {report.rules.map((rule) => {
-              const active = rule.id === activeRule.id;
-              return (
-                <button
-                  key={rule.id}
-                  type="button"
-                  onClick={() => setSelectedId(rule.id)}
-                  className={`relative w-full text-left px-4 py-3.5 transition-colors cursor-pointer ${
-                    active ? 'bg-white/[0.05]' : 'hover:bg-white/[0.025]'
-                  }`}
-                >
-                  {active && (
-                    <span className="absolute left-0 top-0 bottom-0 w-0.5 bg-amber-400" />
-                  )}
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-2">
-                        <span className="font-mono text-[11px] font-semibold text-amber-400">
-                          {rule.id}
-                        </span>
-                        <span className="text-sm font-semibold text-white truncate">
-                          {rule.title}
-                        </span>
-                      </div>
-                      <p className="mt-1 pl-6 text-[11px] text-slate-400 leading-snug">
-                        {rule.tagline}
-                      </p>
+        {/* Layout: Horizontal 5-rule bar in compact/split mode, vertical rail + chart otherwise */}
+        {compact ? (
+          <div className="space-y-3">
+            <div className="grid grid-cols-2 sm:grid-cols-5 gap-1.5">
+              {report.rules.map((rule) => {
+                const active = rule.id === activeRule.id;
+                return (
+                  <button
+                    key={rule.id}
+                    type="button"
+                    onClick={() => setSelectedId(rule.id)}
+                    className={`rounded-lg border px-2.5 py-2 text-left transition-colors cursor-pointer ${
+                      active
+                        ? 'border-amber-400/55 bg-white/[0.06]'
+                        : 'border-white/[0.07] bg-[#0B0E14] hover:bg-white/[0.03]'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-1 text-[10px] font-mono">
+                      <span className="text-amber-400 font-semibold">{rule.id}</span>
+                      <span className={`h-1.5 w-1.5 rounded-full ${statusDotBg(rule.status)}`} />
                     </div>
-                  </div>
-                  <div className="mt-2 pl-6 flex items-center justify-between text-[10px] font-mono tabular-nums">
-                    <span className={`font-semibold ${statusColor(rule.status)}`}>
+                    <div className="mt-0.5 text-[11px] font-semibold text-white truncate">
+                      {rule.shortTitle}
+                    </div>
+                    <div className={`text-[9.5px] font-mono truncate ${statusColor(rule.status)}`}>
                       {rule.signalLabel}
-                    </span>
-                    <span className="text-slate-300">{rule.valueLabel}</span>
-                  </div>
-                </button>
-              );
-            })}
-          </div>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
 
-          {/* Right Stage: Interactive 3-Pane Chart + Selected Rule Explanation */}
-          <div className="space-y-4">
-            <FiveRuleMultiPaneChart
+            <FiveRuleTradingChart
               report={report}
               symbol={symbol}
+              liveTicker={liveTicker}
               activeKey={activeRule.key}
+              compact
             />
 
-            {/* Quick Key Levels Strip */}
-            <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
-              <div className="rounded-lg border border-white/[0.07] bg-[#0B0E14] px-3 py-2.5 font-mono tabular-nums">
-                <div className="font-sans text-[10px] text-slate-400">Spot Price</div>
-                <div className="mt-0.5 text-xs font-bold text-white">
-                  {fmt(spotPrice, symbol)}
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 font-mono text-[10.5px] tabular-nums">
+              {[
+                { label: 'OP Anchor', val: fmt(report.op.price, symbol), cls: 'text-white' },
+                { label: 'MLP Mid', val: fmt(report.mlp.price, symbol), cls: 'text-amber-400' },
+                { label: 'KTR-1 / KTR-2', val: `${fmt(ktr1, symbol)} / ${fmt(ktr2, symbol)}`, cls: 'text-emerald-400' },
+                { label: 'Diamond Line', val: fmt(report.diamond.activeLine, symbol), cls: 'text-cyan-400' },
+              ].map((item) => (
+                <div key={item.label} className="rounded-lg border border-white/[0.07] bg-[#0B0E14] px-3 py-2">
+                  <div className="font-sans text-[10px] text-slate-400">{item.label}</div>
+                  <div className={`font-bold truncate ${item.cls}`}>{item.val}</div>
                 </div>
-              </div>
-              <div className="rounded-lg border border-white/[0.07] bg-[#0B0E14] px-3 py-2.5 font-mono tabular-nums">
-                <div className="font-sans text-[10px] text-slate-400">OP Anchor</div>
-                <div className="mt-0.5 text-xs font-bold text-slate-100">
-                  {fmt(report.op.price, symbol)}
-                </div>
-              </div>
-              <div className="rounded-lg border border-white/[0.07] bg-[#0B0E14] px-3 py-2.5 font-mono tabular-nums">
-                <div className="font-sans text-[10px] text-slate-400">MLP Midpoint</div>
-                <div className="mt-0.5 text-xs font-bold text-amber-400">
-                  {fmt(report.mlp.price, symbol)}
-                </div>
-              </div>
-              <div className="rounded-lg border border-white/[0.07] bg-[#0B0E14] px-3 py-2.5 font-mono tabular-nums">
-                <div className="font-sans text-[10px] text-slate-400">MA30 Trend</div>
-                <div className="mt-0.5 text-xs font-bold text-emerald-400">
-                  {fmt(report.ccry.ma30, symbol)}
-                </div>
-              </div>
-              <div className="col-span-2 sm:col-span-1 rounded-lg border border-white/[0.07] bg-[#0B0E14] px-3 py-2.5 font-mono tabular-nums">
-                <div className="flex items-center gap-1 font-sans text-[10px] text-slate-400">
+              ))}
+            </div>
+          </div>
+        ) : (
+          <div className="grid gap-4 lg:grid-cols-[276px_1fr] items-start">
+            {/* Left Rail: Clickable 01..05 Rules */}
+            <div className="rounded-lg border border-white/[0.08] bg-[#0B0E14] divide-y divide-white/[0.06] overflow-hidden">
+              {report.rules.map((rule) => {
+                const active = rule.id === activeRule.id;
+                return (
+                  <button
+                    key={rule.id}
+                    type="button"
+                    onClick={() => setSelectedId(rule.id)}
+                    className={`relative w-full text-left px-3.5 py-3 transition-colors cursor-pointer ${
+                      active ? 'bg-white/[0.055]' : 'hover:bg-white/[0.025]'
+                    }`}
+                  >
+                    {active && (
+                      <span className="absolute left-0 top-0 bottom-0 w-0.5 bg-amber-400" />
+                    )}
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2">
+                          <span className="font-mono text-[11px] font-semibold text-amber-400">
+                            {rule.id}
+                          </span>
+                          <span className="text-[13px] font-semibold text-white truncate">
+                            {rule.title}
+                          </span>
+                        </div>
+                        <p className="mt-1 pl-6 text-[11px] text-slate-400 leading-snug">
+                          {rule.tagline}
+                        </p>
+                      </div>
+                      <span
+                        className={`mt-1.5 h-2 w-2 rounded-full shrink-0 ${statusDotBg(rule.status)}`}
+                      />
+                    </div>
+                    <div className="mt-2 pl-6 flex items-center justify-between text-[10px] font-mono tabular-nums">
+                      <span className={`font-semibold ${statusColor(rule.status)}`}>
+                        {rule.signalLabel}
+                      </span>
+                      <span className="text-slate-300">{rule.valueLabel}</span>
+                    </div>
+                  </button>
+                );
+              })}
+
+              {/* Diamond Targets & Bias Summary inside Rail Footer */}
+              <div className="p-3.5 bg-[#090B0E] space-y-2 text-[11px] font-mono tabular-nums">
+                <div className="flex items-center gap-1.5 font-sans text-[10px] font-semibold uppercase tracking-wider text-slate-400">
                   <Diamond className="h-3 w-3 text-cyan-400" />
-                  Diamond Line
+                  5-Rule Trade Map
                 </div>
-                <div className="mt-0.5 text-xs font-bold text-cyan-400">
-                  {fmt(report.diamond.activeLine, symbol)}
+                <div className="flex justify-between">
+                  <span className="text-slate-400">Upside Target</span>
+                  <span className="text-emerald-400 font-semibold">
+                    {fmt(report.diamond.upsideTarget, symbol)}
+                  </span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-slate-400">Downside Target</span>
+                  <span className="text-rose-400 font-semibold">
+                    {fmt(report.diamond.downsideTarget, symbol)}
+                  </span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-slate-400">Bias Rule</span>
+                  <span className="text-white font-semibold">
+                    {isBelowOp ? 'SELL BELOW OP' : 'BUY ABOVE OP'}
+                  </span>
                 </div>
               </div>
             </div>
 
-            {/* Active Rule Detail Card */}
-            <div className="rounded-lg border border-white/[0.07] bg-[#0B0E14] p-4 space-y-1.5">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2 text-xs">
-                  <span className="font-mono font-semibold text-amber-400">
-                    RULE {activeRule.id}
-                  </span>
-                  <span className="text-slate-600">/</span>
-                  <span className="font-display text-sm font-bold text-white">
-                    {activeRule.title}
-                  </span>
-                </div>
-                <span
-                  className={`font-mono text-xs font-semibold ${statusColor(
-                    activeRule.status
-                  )}`}
-                >
-                  {activeRule.signalLabel}
-                </span>
+            {/* Right Stage: Unified Real-Price 3-Pane Trading Chart */}
+            <div className="space-y-3 min-w-0">
+              <FiveRuleTradingChart
+                report={report}
+                symbol={symbol}
+                liveTicker={liveTicker}
+                activeKey={activeRule.key}
+              />
+
+              {/* 7-Column Numeric Key Levels Readout Strip */}
+              <div className="grid grid-cols-2 sm:grid-cols-4 xl:grid-cols-7 gap-2 font-mono text-[11px] tabular-nums">
+                {[
+                  { label: 'OP Anchor', val: fmt(report.op.price, symbol), cls: 'text-white' },
+                  { label: 'MLP Mid', val: fmt(report.mlp.price, symbol), cls: 'text-amber-400' },
+                  { label: 'Pivot 02', val: fmt(pivot02, symbol), cls: 'text-pink-400' },
+                  { label: '30MA', val: fmt(report.ccry.ma30, symbol), cls: 'text-emerald-400' },
+                  { label: 'KTR-1', val: fmt(ktr1, symbol), cls: 'text-green-400' },
+                  { label: 'KTR-2', val: fmt(ktr2, symbol), cls: 'text-yellow-300' },
+                  { label: 'KTR-3', val: fmt(ktr3, symbol), cls: 'text-orange-400' },
+                ].map((item) => (
+                  <div
+                    key={item.label}
+                    className="rounded-lg border border-white/[0.07] bg-[#0B0E14] px-3 py-2"
+                  >
+                    <div className="font-sans text-[10px] text-slate-400">{item.label}</div>
+                    <div className={`mt-0.5 font-bold ${item.cls}`}>{item.val}</div>
+                  </div>
+                ))}
               </div>
-              <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
-                {activeRule.description}
-              </p>
             </div>
           </div>
+        )}
+
+        {/* Active Rule Explanation Card */}
+        <div className="rounded-lg border border-white/[0.07] bg-[#0B0E14] p-4 space-y-1">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-xs">
+              <span className="font-mono font-semibold text-amber-400">
+                RULE {activeRule.id}
+              </span>
+              <span className="text-slate-600">/</span>
+              <span className="font-display text-sm font-bold text-white">
+                {activeRule.title}
+              </span>
+            </div>
+            <span className={`font-mono text-xs font-semibold ${statusColor(activeRule.status)}`}>
+              {activeRule.signalLabel} · {activeRule.valueLabel}
+            </span>
+          </div>
+          <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
+            {activeRule.description}
+          </p>
         </div>
       </div>
     </section>

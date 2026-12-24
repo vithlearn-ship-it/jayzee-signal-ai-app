@@ -14,7 +14,7 @@ export type PageId =
 
 const NAV_ITEMS: Array<{ id: PageId; label: string }> = [
   { id: 'dashboard', label: 'Dashboard' },
-  { id: 'op_terminal', label: 'OP Terminal' },
+  { id: 'op_terminal', label: '5-Rule Chart' },
   { id: 'ai', label: 'AI Suite' },
   { id: 'performance', label: 'Performance' },
   { id: 'news', label: 'News' },

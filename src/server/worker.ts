@@ -109,7 +109,8 @@ export async function buildMarketSnapshot(
     candles,
     symbol,
     ticker.price,
-    footprint.sessionDelta
+    footprint.sessionDelta,
+    timeframe
   );
 
   return {

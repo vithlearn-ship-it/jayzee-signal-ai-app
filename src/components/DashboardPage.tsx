@@ -46,6 +46,7 @@ export function DashboardPage({
   sseConnected,
   onOpenPerformance,
   onOpenAIModule,
+  onOpenFiveRuleTerminal,
 }: {
   symbol: SymbolPair;
   onSymbolChange: (sym: SymbolPair) => void;
@@ -53,6 +54,7 @@ export function DashboardPage({
   sseConnected: boolean;
   onOpenPerformance: () => void;
   onOpenAIModule?: (mod: AIModuleKind) => void;
+  onOpenFiveRuleTerminal?: () => void;
 }) {
   const [timeframe, setTimeframe] = useState<Timeframe>('H1');
   const [snapshot, setSnapshot] = useState<MarketSnapshotResponse | null>(null);
@@ -477,12 +479,15 @@ export function DashboardPage({
             onReportUpdate={setConfluenceReport}
           />
 
-          {/* 5-Rule Institutional Confluence System (OP, 10-MA Candles, MLP, KSI Flow, Diamond Lines) */}
+          {/* Unified 5-Rule Institutional System & Live Real-Price Chart */}
           <FiveRuleSystemPanel
             report={snapshot.fiveRuleSystem}
             symbol={symbol}
             timeframe={timeframe}
             spotPrice={liveTicker?.price ?? snapshot.ticker.price}
+            liveTicker={liveTicker}
+            sourceLabel={snapshot.ticker.source}
+            onOpenTerminal={onOpenFiveRuleTerminal}
           />
 
           {/* TradingView Chart + Market Analysis Side-by-Side */}
