@@ -18,6 +18,10 @@ import {
   JournalEntryInputSchema,
   runSpecializedAIModule,
 } from './src/server/ai-modules.ts';
+import {
+  FiveRuleAskRequestSchema,
+  runFiveRuleAssistant,
+} from './src/server/five-rule-assistant.ts';
 import { getLLMConfigStatus, runLLMAutoAnalysis } from './src/server/llm.ts';
 import {
   buildQuantMarketAnalysis,
@@ -215,6 +219,31 @@ async function bootstrap() {
       log('error', 'api_ai_module_failed', { error: err instanceof Error ? err.message : String(err) });
       res.status(502).json({
         error: err instanceof Error ? err.message : 'AI module request failed.',
+      });
+    }
+  });
+
+  // Live 5-Rule Trading System AI Assistant Q&A
+  app.post('/api/five-rule/ask', async (req, res) => {
+    try {
+      const parsed = FiveRuleAskRequestSchema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({ error: 'Please enter a valid question for the 5-Rule AI Assistant.' });
+        return;
+      }
+      const { symbol, timeframe, question, history } = parsed.data;
+      const snapshot = await buildMarketSnapshot(symbol, timeframe);
+      const reply = await runFiveRuleAssistant({ snapshot, question, history });
+      res.json(reply);
+    } catch (err) {
+      log('error', 'api_five_rule_ask_failed', {
+        error: err instanceof Error ? err.message : String(err),
+      });
+      res.status(502).json({
+        error:
+          err instanceof Error
+            ? err.message
+            : 'Unable to reach the 5-Rule AI Assistant right now.',
       });
     }
   });

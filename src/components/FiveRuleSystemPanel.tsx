@@ -11,10 +11,11 @@ import {
   Newspaper,
   ShieldAlert,
   ShieldCheck,
+  Sparkles,
   TrendingUp,
   XCircle,
 } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type {
   FiveRuleSystemReport,
   FiveRuleVerdict,
@@ -22,6 +23,7 @@ import type {
   TickerSnapshot,
   Timeframe,
 } from '../lib/types.ts';
+import { FiveRuleAssistant } from './FiveRuleAssistant.tsx';
 import { FiveRuleTradingChart } from './FiveRuleTradingChart.tsx';
 
 function fmt(val: number, symbol: SymbolPair): string {
@@ -113,13 +115,21 @@ export function FiveRuleSystemPanel({
   onOpenTerminal?: () => void;
 }) {
   const [selectedId, setSelectedId] = useState<'01' | '02' | '03' | '04' | '05'>('01');
-  const [studyTab, setStudyTab] = useState<'rule' | 'm5' | 'gates' | 'audit'>(
+  const [studyTab, setStudyTab] = useState<'rule' | 'm5' | 'gates' | 'audit' | 'assistant'>(
     timeframe === 'M5' ? 'm5' : 'rule'
   );
+  const drawerRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
-    setStudyTab(timeframe === 'M5' ? 'm5' : 'rule');
+    setStudyTab((prev) => (prev === 'assistant' ? 'assistant' : timeframe === 'M5' ? 'm5' : 'rule'));
   }, [timeframe]);
+
+  const openAssistant = () => {
+    setStudyTab('assistant');
+    window.setTimeout(() => {
+      drawerRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }, 40);
+  };
 
   if (!report || report.rules.length === 0) return null;
 
@@ -221,11 +231,20 @@ export function FiveRuleSystemPanel({
               </div>
             </div>
 
+            <button
+              type="button"
+              onClick={openAssistant}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-amber-400/35 bg-amber-400/10 px-3 py-1.5 text-xs font-semibold text-amber-300 hover:bg-amber-400/20 transition-colors cursor-pointer whitespace-nowrap"
+            >
+              <Sparkles className="h-3.5 w-3.5" />
+              Ask AI
+            </button>
+
             {onOpenTerminal && (
               <button
                 type="button"
                 onClick={onOpenTerminal}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-amber-400/35 bg-amber-400/10 px-3 py-1.5 text-xs font-semibold text-amber-300 hover:bg-amber-400/20 transition-colors cursor-pointer whitespace-nowrap"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.14] bg-white/[0.04] px-3 py-1.5 text-xs font-semibold text-slate-200 hover:bg-white/[0.09] transition-colors cursor-pointer whitespace-nowrap"
               >
                 <Maximize2 className="h-3.5 w-3.5" />
                 Full Terminal
@@ -417,8 +436,11 @@ export function FiveRuleSystemPanel({
           </div>
         )}
 
-        {/* Deep Study Drawer: 4 Tabs (Rule Breakdown / M5 Shield / HTF·Session·News Gates / Diamond Audit) */}
-        <div className="rounded-lg border border-white/[0.08] bg-[#0B0E14] overflow-hidden">
+        {/* Deep Study Drawer: 5 Tabs (Rule Breakdown / M5 Shield / HTF·Session·News Gates / Diamond Audit / AI Assistant) */}
+        <div
+          ref={drawerRef}
+          className="rounded-lg border border-white/[0.08] bg-[#0B0E14] overflow-hidden"
+        >
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.06] bg-[#090B0E] px-3 py-2">
             <div className="flex flex-wrap items-center gap-1">
               {[
@@ -426,19 +448,23 @@ export function FiveRuleSystemPanel({
                 { id: 'm5' as const, label: timeframe === 'M5' ? 'M5 Shield (Active)' : 'M5 Shield' },
                 { id: 'gates' as const, label: 'HTF · Session · News' },
                 { id: 'audit' as const, label: 'Diamond Audit' },
+                { id: 'assistant' as const, label: 'AI Assistant' },
               ].map((t) => (
                 <button
                   key={t.id}
                   type="button"
                   onClick={() => setStudyTab(t.id)}
-                  className={`rounded-md px-3 py-1 text-[11px] font-semibold transition-colors cursor-pointer ${
+                  className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1 text-[11px] font-semibold transition-colors cursor-pointer ${
                     studyTab === t.id
                       ? t.id === 'm5' && report.m5Guard?.status === 'NOISE_LOCKOUT'
                         ? 'bg-rose-500 text-white'
                         : 'bg-amber-400 text-neutral-950'
+                      : t.id === 'assistant'
+                      ? 'text-amber-300 hover:text-amber-200 hover:bg-amber-400/[0.08]'
                       : 'text-slate-400 hover:text-white hover:bg-white/[0.04]'
                   }`}
                 >
+                  {t.id === 'assistant' && <Sparkles className="h-3 w-3" />}
                   {t.label}
                 </button>
               ))}
@@ -853,6 +879,15 @@ export function FiveRuleSystemPanel({
                   {report.diamondAudit.note} Toggle <span className="text-rose-300 font-semibold">Blocked Fakes</span> on the chart toolbar above to inspect rejected swings directly against price action.
                 </p>
               </div>
+            )}
+
+            {studyTab === 'assistant' && (
+              <FiveRuleAssistant
+                symbol={symbol}
+                timeframe={timeframe}
+                spotPrice={effectiveSpot}
+                verdict={report.verdict}
+              />
             )}
           </div>
         </div>
