@@ -298,6 +298,7 @@ export interface MarketSnapshotResponse {
   news: NewsReport;
   activeSignal: StoredSignal | null;
   latestSignal: StoredSignal;
+  fiveRuleSystem?: FiveRuleSystemReport;
   weights: ModuleWeightConfig;
   llmConfigured: {
     anthropic: boolean;
@@ -464,4 +465,100 @@ export interface DualTimeframeReport {
   }>;
   updatedAt: number;
 }
+
+export type FiveRuleVerdict =
+  | 'BUY_BIG'
+  | 'SELL_BIG'
+  | 'BUY_SETUP'
+  | 'SELL_SETUP'
+  | 'WAIT';
+
+export interface FiveRuleChartBar {
+  time: number;
+  label: string;
+  open: number;
+  high: number;
+  low: number;
+  close: number;
+  ma30: number;
+  candleColor: 'YELLOW' | 'RED' | 'NEUTRAL';
+  bullMaCount: number;
+  ksiValue: number; // positive = green (buying), negative = red (selling)
+  ksiMagnitude: number; // positive bar height for bottom-anchored histogram
+  ksiBias: 'GREEN' | 'RED';
+  bullishness: number; // -100 to 0-ish strength oscillator like bottom pane
+  bullishnessColor: 'BLUE' | 'LIME' | 'AMBER';
+  diamondMarker: 'BULL' | 'BEAR' | null;
+  rangePulse: boolean;
+}
+
+export interface FiveRuleItem {
+  id: '01' | '02' | '03' | '04' | '05';
+  key: 'op' | 'ccry' | 'mlp' | 'ksi' | 'diamond';
+  title: string;
+  shortTitle: string;
+  tagline: string;
+  status: 'BULLISH' | 'BEARISH' | 'NEUTRAL';
+  signalLabel: string;
+  valueLabel: string;
+  description: string;
+}
+
+export interface FiveRuleSystemReport {
+  symbol: SymbolPair;
+  verdict: FiveRuleVerdict;
+  alignedCount: number; // out of 5
+  bullCount: number;
+  bearCount: number;
+  confidence: number; // 0-100
+  headline: string;
+  explanation: string;
+  op: {
+    price: number;
+    position: 'ABOVE' | 'BELOW' | 'AT_OP';
+    distancePct: number;
+    ktrLevels: {
+      up1: number;
+      up2: number;
+      up3: number;
+      down1: number;
+      down2: number;
+      down3: number;
+    };
+  };
+  ccry: {
+    color: 'YELLOW' | 'RED' | 'MIXED';
+    bullMaCount: number; // out of 10
+    ma30: number;
+    ma30Bias: 'BULLISH' | 'BEARISH';
+    bigMoveAlert: boolean;
+  };
+  mlp: {
+    price: number;
+    prevDayHigh: number;
+    prevDayLow: number;
+    position: 'ABOVE' | 'BELOW' | 'AT_MLP';
+    dualConfluence: 'BULLISH' | 'BEARISH' | 'MIXED';
+    distancePct: number;
+    source: 'PREV_DAY_UTC' | 'ROLLING_WINDOW';
+  };
+  ksi: {
+    bias: 'GREEN' | 'RED' | 'NEUTRAL';
+    score: number; // -100 to +100
+    bullishness: number; // 0 to 100
+    strengthLabel: 'STRONG BUYING' | 'BUYING' | 'MIXED' | 'SELLING' | 'STRONG SELLING';
+  };
+  diamond: {
+    resistanceLine: number;
+    supportLine: number;
+    activeLine: number;
+    position: 'ABOVE' | 'BELOW' | 'INSIDE';
+    upsideTarget: number;
+    downsideTarget: number;
+  };
+  rules: FiveRuleItem[];
+  bars: FiveRuleChartBar[];
+  updatedAt: number;
+}
+
 

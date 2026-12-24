@@ -21,6 +21,7 @@ import type {
   Timeframe,
 } from '../lib/types.ts';
 import { DualTimeframeCard } from './DualTimeframeCard.tsx';
+import { FiveRuleSystemPanel } from './FiveRuleSystemPanel.tsx';
 import { FootprintPanel } from './FootprintPanel.tsx';
 import { HeatmapPanel } from './HeatmapPanel.tsx';
 import { LiveSignalCard } from './LiveSignalCard.tsx';
@@ -474,6 +475,14 @@ export function DashboardPage({
             primaryTf={timeframe}
             onPrimaryTfChange={setTimeframe}
             onReportUpdate={setConfluenceReport}
+          />
+
+          {/* 5-Rule Institutional Confluence System (OP, 10-MA Candles, MLP, KSI Flow, Diamond Lines) */}
+          <FiveRuleSystemPanel
+            report={snapshot.fiveRuleSystem}
+            symbol={symbol}
+            timeframe={timeframe}
+            spotPrice={liveTicker?.price ?? snapshot.ticker.price}
           />
 
           {/* TradingView Chart + Market Analysis Side-by-Side */}

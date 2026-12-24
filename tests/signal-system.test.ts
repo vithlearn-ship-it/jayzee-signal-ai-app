@@ -204,3 +204,19 @@ test('outcome evaluator marks TP1/SL hits and computes real performance stats', 
   assert.equal(stats.netR, 0.5);
   assert.equal(stats.maxDrawdownR, 1);
 });
+
+test('5-rule institutional system computes OP, 10-MA candle colors, MLP, KSI flow, and Diamond lines', async () => {
+  const { buildFiveRuleSystem } = await import('../src/lib/five-rule-system.ts');
+  const candles = makeTrendingCandles(120, 3500, 2.2);
+  const spot = candles[candles.length - 1].close;
+  const report = buildFiveRuleSystem(candles, 'XAUUSD', spot, 25);
+
+  assert.equal(report.rules.length, 5);
+  assert.equal(report.ccry.color, 'YELLOW');
+  assert.equal(report.op.position, 'ABOVE');
+  assert.equal(report.mlp.position, 'ABOVE');
+  assert.equal(report.ksi.bias, 'GREEN');
+  assert.equal(report.verdict, 'BUY_BIG');
+  assert.ok(report.bars.length > 20);
+  assert.ok(report.diamond.activeLine > 0);
+});

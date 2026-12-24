@@ -3,6 +3,7 @@ import { buildFootprintReport } from '../lib/footprint.ts';
 import { buildHeatmapReport } from '../lib/heatmap.ts';
 import { runTechnicalConfirmation } from '../lib/indicators.ts';
 import { generateFinalSignal } from '../lib/engine.ts';
+import { buildFiveRuleSystem } from '../lib/five-rule-system.ts';
 import { evaluateSignalOutcome } from '../lib/tracking.ts';
 import type {
   MarketSnapshotResponse,
@@ -104,6 +105,13 @@ export async function buildMarketSnapshot(
     stored.find((s) => s.symbol === symbol && s.outcome === 'OPEN') ??
     null;
 
+  const fiveRuleSystem = buildFiveRuleSystem(
+    candles,
+    symbol,
+    ticker.price,
+    footprint.sessionDelta
+  );
+
   return {
     symbol,
     timeframe,
@@ -115,6 +123,7 @@ export async function buildMarketSnapshot(
     news,
     activeSignal,
     latestSignal,
+    fiveRuleSystem,
     weights,
     llmConfigured: getLLMConfigStatus(),
   };
