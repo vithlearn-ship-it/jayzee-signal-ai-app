@@ -10,6 +10,7 @@ import { DashboardPage } from './components/DashboardPage.tsx';
 import { Footer } from './components/Footer.tsx';
 import { LandingPage } from './components/LandingPage.tsx';
 import { NewsPanel } from './components/NewsPanel.tsx';
+import { OPTerminalPage } from './components/OPTerminalPage.tsx';
 import { PerformancePage } from './components/PerformancePage.tsx';
 import { RiskCalculator } from './components/RiskCalculator.tsx';
 import { TopBar, type PageId } from './components/TopBar.tsx';
@@ -125,6 +126,12 @@ export default function App() {
             sseConnected={sseConnected}
             onOpenPerformance={() => setActivePage('performance')}
             onOpenAIModule={openAIModule}
+          />
+        )}
+        {activePage === 'op_terminal' && (
+          <OPTerminalPage
+            liveTickers={liveTickers}
+            sseConnected={sseConnected}
           />
         )}
         {activePage === 'ai' && (
