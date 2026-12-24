@@ -54,6 +54,9 @@ export function answerFiveRuleQuant(
   const dm = f.diamond;
   const aud = f.diamondAudit;
 
+  const syn = f.synergy;
+
+  const asksSynergy = /synergy|playbook|archetype|backtest|risk\s*size|lot|size|ទំហំ|យុទ្ធសាស្ត្រ|សមត្ថភាព|ប្រវត្តិ/i.test(q);
   const asksKTrend = /k\s*trend|ktr|exhaust|respect|squeeze|slope|trend/i.test(q);
   const asksDiamond = /diamond|fake|trap|sweep|បន្លំ|ទុកចិត្ត/i.test(q);
   const asksM5 = /m5|shield|noise|lockout|whipsaw|spike/i.test(q);
@@ -64,7 +67,22 @@ export function answerFiveRuleQuant(
   const sections: string[] = [];
 
   if (km) {
-    if (asksKTrend && kt) {
+    if (asksSynergy && syn) {
+      const conflicts = syn.pairs.filter((p) => p.status === 'CONFLICT').map((p) => p.pair);
+      const synergies = syn.pairs.filter((p) => p.status === 'SYNERGY').map((p) => p.pair);
+      const btLines = syn.backtest.buckets
+        .map((b) => `${b.label}: **${b.hitRatePct}%** (${b.wins}W/${b.losses}L, Avg ${b.avgR >= 0 ? '+' : ''}${b.avgR}R, PF ${b.profitFactor})`)
+        .join(' · ');
+      sections.push(
+        `**Synergy & Playbook (${sym} ${tf}) — ${syn.archetypeLabel}**`,
+        `- Weighted Score: **${syn.weightedBias} ${syn.weightedScore}/100** · Net Synergy: **${syn.synergyScore >= 0 ? '+' : ''}${syn.synergyScore}**`,
+        `- Risk Size ណែនាំ: **${syn.riskLabel}** (${syn.riskReasons.join(', ')})`,
+        `- គូ Rule ដែលត្រូវគ្នា: **${synergies.join(', ') || 'មិនទាន់មាន'}**`,
+        conflicts.length > 0 ? `- ⚠️ គូ Rule ប៉ះទង្គិច: **${conflicts.join(', ')}**` : `- ✅ គ្មានគូ Rule ប៉ះទង្គិចធំឡើយ`,
+        `- លក្ខខណ្ឌបន្ទាប់ (Next Trigger): **${syn.nextTrigger}**`,
+        `- Backtest ពិត (${syn.backtest.totalSamples} ទិន្នន័យ, Zero-Lookahead): ${btLines}`
+      );
+    } else if (asksKTrend && kt) {
       const topLevels = kt.levelMatrix
         .filter((l) => l.touches > 0)
         .map((l) => `${l.id} (${fmt(l.price, sym)}: ${l.touches} ដង, Respect ${l.respectRatePct}%)`)
@@ -141,6 +159,7 @@ export function answerFiveRuleQuant(
         `- 03 MLP: **${fmt(f.mlp.price, sym)}** (${f.mlp.position}) · 04 KSI: **${f.ksi.bias}** (${f.ksi.strengthLabel})`,
         `- 05 Diamond: **${dm.qualityLabel ?? 'MODERATE'} ${dm.qualityScore ?? 0}%** (${dm.confirmedCount ?? 0}✓ / ${dm.filteredFakeCount ?? 0}×)`,
         kt ? `- K Trend: **${kt.regime.replace('_', ' ')} (${kt.score >= 0 ? '+' : ''}${kt.score})** · Range Used **${kt.dailyRangeUsedPct}%**` : '',
+        syn ? `- Playbook: **${syn.archetypeLabel}** · Risk Size **${syn.riskLabel}** (Net Synergy ${syn.synergyScore >= 0 ? '+' : ''}${syn.synergyScore})` : '',
         zl ? `- Zone Lock: **${zl.activeZone ? `LOCKED ${zl.activeZone.bias} R#${zl.activeZone.revision}` : `ANALYZING (${zl.preEmissionPassed}/${zl.preEmissionTotal})`}**` : '',
         m5 ? `- M5 Shield: **${m5.status.replace('_', ' ')} (${m5.passedCount}/${m5.totalChecks})**` : '',
         tm ? `- Plan: **${tm.bias}** · SL **${fmt(tm.stopLoss, sym)}** · TP1 **${fmt(tm.tp1, sym)}** · TP2 **${fmt(tm.tp2, sym)}**` : ''
@@ -151,7 +170,18 @@ export function answerFiveRuleQuant(
       `*(Live Quant Engine — ទិន្នន័យផ្សារផ្ទាល់។ ដាក់ **GEMINI_API_KEY** / **GROQ_API_KEY** ក្នុង Secrets ដើម្បីប្រើ AI LLM ពេញលេញ។)*`
     );
   } else {
-    if (asksKTrend && kt) {
+    if (asksSynergy && syn) {
+      const btLines = syn.backtest.buckets
+        .map((b) => `${b.label}: **${b.hitRatePct}%** (${b.avgR >= 0 ? '+' : ''}${b.avgR}R, PF ${b.profitFactor})`)
+        .join(' · ');
+      sections.push(
+        `**Synergy & Playbook (${sym} ${tf}) — ${syn.archetypeLabel}**`,
+        `- Weighted Score: **${syn.weightedBias} ${syn.weightedScore}/100** · Net Synergy: **${syn.synergyScore >= 0 ? '+' : ''}${syn.synergyScore}**`,
+        `- Recommended Risk Size: **${syn.riskLabel}** (${syn.riskReasons.join(', ')})`,
+        `- Next Trigger: **${syn.nextTrigger}**`,
+        `- Zero-Lookahead Backtest: ${btLines}`
+      );
+    } else if (asksKTrend && kt) {
       sections.push(
         `**K Trend (${sym} ${tf}) — ${kt.regime.replace('_', ' ')} (${kt.score >= 0 ? '+' : ''}${kt.score})**`,
         `- Band: **${kt.activeBandLabel}** · 30MA Slope: **${kt.ma30Slope} (${kt.ma30SlopePct}%)**`,

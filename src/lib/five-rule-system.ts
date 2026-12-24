@@ -1,3 +1,4 @@
+import { buildFiveRuleSynergy } from './five-rule-synergy.ts';
 import { calcATR, calcEMASeries, clamp, roundPrice } from './indicators.ts';
 import { buildKTrendReport } from './k-trend.ts';
 import type {
@@ -771,7 +772,7 @@ export function buildFiveRuleSystem(
           ? 'VERIFIED DN'
           : 'INSIDE ZONE',
       valueLabel: `${diamondQualityScore}% · ${confirmedCount}✓/${filteredFakeCount}×`,
-      description: `Non-repainting 5-bar closed fractal engine verified ${confirmedCount} real Diamond markers and blocked ${filteredFakeCount} weak/fake swings. Breakout quality: ${diamondQualityLabel} (${passedFilterCount}/6 filters).${
+      description: `Non-repainting ${timeframe === 'M5' ? '7-bar' : '5-bar'} closed fractal engine verified ${confirmedCount} real Diamond markers and blocked ${filteredFakeCount} weak/fake swings. Breakout quality: ${diamondQualityLabel} (${passedFilterCount}/6 filters).${
         trapWarning ? ` Caution: ${trapWarning}` : ` Invalidation: ${invalidation.toLocaleString()}.`
       }`,
     },
@@ -904,7 +905,50 @@ export function buildFiveRuleSystem(
     warnings.push(`Low-volatility chop (${sessionGate.atrRatio}× avg ATR) during ${sessionGate.label}.`);
   }
 
-  // Real In-Sample Diamond Anti-Fakeout Forward Audit (zero lookahead: checks 5 bars strictly AFTER confirmation at i+2)
+  // Real In-Sample Diamond Anti-Fakeout Forward Audit (STRICT zero lookahead: rolling ATR(14), trailing volume & exact M5/HTF fractal parity)
+  const isM5Aud = timeframe === 'M5';
+  const minLeftAud = isM5Aud ? 3 : 2;
+  const minRightAud = isM5Aud ? 3 : 2;
+  const minSpacingAud = isM5Aud ? 8 : 5;
+  const minPromAud = isM5Aud ? 0.62 : 0.42;
+  const minPromHardAud = isM5Aud ? 0.5 : 0.35;
+  const minScoreAud = isM5Aud ? 72 : 65;
+
+  const rollingAtrAud: number[] = [];
+  let trSumAud = 0;
+  for (let i = 0; i < candles.length; i++) {
+    const tr =
+      i === 0
+        ? Math.max(candles[i].high - candles[i].low, 1e-6)
+        : Math.max(
+            candles[i].high - candles[i].low,
+            Math.abs(candles[i].high - candles[i - 1].close),
+            Math.abs(candles[i].low - candles[i - 1].close),
+            1e-6
+          );
+    trSumAud += tr;
+    if (i >= 14) {
+      const prevTr =
+        i - 14 === 0
+          ? Math.max(candles[0].high - candles[0].low, 1e-6)
+          : Math.max(
+              candles[i - 14].high - candles[i - 14].low,
+              Math.abs(candles[i - 14].high - candles[i - 15].close),
+              Math.abs(candles[i - 14].low - candles[i - 15].close),
+              1e-6
+            );
+      trSumAud -= prevTr;
+    }
+    rollingAtrAud.push(trSumAud / Math.min(i + 1, 14));
+  }
+
+  let runningAbsFlowAud = 0;
+  let runningVolAud = 0;
+  for (let i = 0; i < Math.min(minLeftAud + 2, candles.length); i++) {
+    runningAbsFlowAud += Math.abs(rawFlow[i] ?? 0);
+    runningVolAud += Math.max(0, candles[i].volume || 0);
+  }
+
   const forwardBars = 5;
   let audConfirmed = 0;
   let audConfirmedHits = 0;
@@ -916,51 +960,69 @@ export function buildFiveRuleSystem(
   let lastAudBear = -99;
   const hitThresholdAtr = 0.55;
 
-  for (let i = 4; i < candles.length - 2 - forwardBars; i++) {
+  for (let i = minLeftAud + 2; i < candles.length - minRightAud - forwardBars; i++) {
+    runningAbsFlowAud += Math.abs(rawFlow[i] ?? 0);
+    runningVolAud += Math.max(0, candles[i].volume || 0);
+    const localAvgAbsFlow = runningAbsFlowAud / Math.max(i + 1, 1) || 1;
+    const localAvgVol = runningVolAud / Math.max(i + 1, 1) || 1;
+    const localHasVol = localAvgVol > 1;
+    const localAtr = Math.max(rollingAtrAud[i] ?? atr, candles[i].close * 0.0012);
+
     const bar = candles[i];
+    const bM3 = candles[i - 3];
     const bM2 = candles[i - 2];
     const bM1 = candles[i - 1];
     const bP1 = candles[i + 1];
     const bP2 = candles[i + 2];
+    const bP3 = candles[i + 3] ?? bP2;
+    const confirmBar = isM5Aud ? bP3 : bP2;
+
     const rawLow =
       bar.low <= bM2.low &&
       bar.low <= bM1.low &&
       bar.low <= bP1.low &&
       bar.low <= bP2.low &&
+      (!isM5Aud || (bar.low <= bM3.low && bar.low <= bP3.low)) &&
       (bar.low < bM1.low || bar.low < bP1.low);
     const rawHigh =
       bar.high >= bM2.high &&
       bar.high >= bM1.high &&
       bar.high >= bP1.high &&
       bar.high >= bP2.high &&
+      (!isM5Aud || (bar.high >= bM3.high && bar.high >= bP3.high)) &&
       (bar.high > bM1.high || bar.high > bP1.high);
     if (!rawLow && !rawHigh) continue;
 
-    const entryRef = bP2.close;
-    const futureSlice = candles.slice(i + 3, i + 3 + forwardBars);
+    const entryRef = confirmBar.close;
+    const futureStart = i + minRightAud + 1;
+    const futureSlice = candles.slice(futureStart, futureStart + forwardBars);
+    if (futureSlice.length === 0) continue;
+
     const localBarRange = Math.max(bar.high - bar.low, 1e-6);
     const bullCountLocal = ribbonSeries.reduce(
       (cnt, series) => cnt + (bar.close >= series[i] ? 1 : 0),
       0
     );
-    const ksiLocal = clamp((smoothKsi[i] / (avgAbsFlow * 0.9)) * 78, -100, 100);
+    const ksiLocal = clamp((smoothKsi[i] / (localAvgAbsFlow * 0.9)) * 78, -100, 100);
 
     if (rawLow) {
-      const bounceMove = Math.max(bP1.close, bP2.close) - bar.low;
+      const bounceMove = Math.max(bP1.close, bP2.close, confirmBar.close) - bar.low;
       const lowerWickRatio = (Math.min(bar.open, bar.close) - bar.low) / localBarRange;
       const flowRecovering = smoothKsi[i + 1] > smoothKsi[i] || ksiLocal >= -18;
-      const closeConfirmed = bP2.close > bar.low + localBarRange * 0.55 && bP2.close >= bP1.open;
-      const volOk = !hasRealVolume || Math.max(bar.volume, bP1.volume) >= avgVolume * 0.82;
-      const spacedOk = i - lastAudBull >= 5;
+      const closeConfirmed =
+        confirmBar.close > bar.low + localBarRange * 0.55 && confirmBar.close >= bP1.open;
+      const volOk = !localHasVol || Math.max(bar.volume, bP1.volume) >= localAvgVol * 0.85;
+      const spacedOk = i - lastAudBull >= minSpacingAud;
       const trendOk = bar.close >= (ma30Series[i] ?? bar.close) || bullCountLocal >= 5;
       let sc = 0;
-      if (bounceMove >= atr * 0.42) sc += 25;
+      if (bounceMove >= localAtr * minPromAud) sc += 25;
       if (closeConfirmed) sc += 25;
       if (flowRecovering) sc += 20;
       if (volOk) sc += 12;
       if (lowerWickRatio >= 0.32 || trendOk) sc += 18;
-      const isConfirmed = spacedOk && sc >= 65 && bounceMove >= atr * 0.35 && closeConfirmed;
-      const maxFav = (Math.max(...futureSlice.map((c) => c.high)) - entryRef) / atr;
+      const isConfirmed =
+        spacedOk && sc >= minScoreAud && bounceMove >= localAtr * minPromHardAud && closeConfirmed;
+      const maxFav = (Math.max(...futureSlice.map((c) => c.high)) - entryRef) / localAtr;
       const hit = maxFav >= hitThresholdAtr;
       if (isConfirmed) {
         lastAudBull = i;
@@ -973,21 +1035,23 @@ export function buildFiveRuleSystem(
         audBlockedMoveSum += maxFav;
       }
     } else if (rawHigh) {
-      const dropMove = bar.high - Math.min(bP1.close, bP2.close);
+      const dropMove = bar.high - Math.min(bP1.close, bP2.close, confirmBar.close);
       const upperWickRatio = (bar.high - Math.max(bar.open, bar.close)) / localBarRange;
       const flowFading = smoothKsi[i + 1] < smoothKsi[i] || ksiLocal <= 18;
-      const closeConfirmed = bP2.close < bar.high - localBarRange * 0.55 && bP2.close <= bP1.open;
-      const volOk = !hasRealVolume || Math.max(bar.volume, bP1.volume) >= avgVolume * 0.82;
-      const spacedOk = i - lastAudBear >= 5;
+      const closeConfirmed =
+        confirmBar.close < bar.high - localBarRange * 0.55 && confirmBar.close <= bP1.open;
+      const volOk = !localHasVol || Math.max(bar.volume, bP1.volume) >= localAvgVol * 0.85;
+      const spacedOk = i - lastAudBear >= minSpacingAud;
       const trendOk = bar.close <= (ma30Series[i] ?? bar.close) || bullCountLocal <= 5;
       let sc = 0;
-      if (dropMove >= atr * 0.42) sc += 25;
+      if (dropMove >= localAtr * minPromAud) sc += 25;
       if (closeConfirmed) sc += 25;
       if (flowFading) sc += 20;
       if (volOk) sc += 12;
       if (upperWickRatio >= 0.32 || trendOk) sc += 18;
-      const isConfirmed = spacedOk && sc >= 65 && dropMove >= atr * 0.35 && closeConfirmed;
-      const maxFav = (entryRef - Math.min(...futureSlice.map((c) => c.low))) / atr;
+      const isConfirmed =
+        spacedOk && sc >= minScoreAud && dropMove >= localAtr * minPromHardAud && closeConfirmed;
+      const maxFav = (entryRef - Math.min(...futureSlice.map((c) => c.low))) / localAtr;
       const hit = maxFav >= hitThresholdAtr;
       if (isConfirmed) {
         lastAudBear = i;
@@ -1018,7 +1082,7 @@ export function buildFiveRuleSystem(
     blockedFollowThroughPct: blockedPct,
     blockedAvgMoveAtr: blockedAvgAtr,
     edgeDeltaPct,
-    note: `Measured strictly after bar close (i+2) over the next ${forwardBars} candles across ${candles.length} live API bars (hit target ≥ ${hitThresholdAtr}× ATR).`,
+    note: `Zero-lookahead audit measured strictly after ${isM5Aud ? '7-bar M5' : '5-bar'} fractal close (i+${minRightAud}) with rolling ATR-14 & trailing volume across ${candles.length} live API bars (target ≥ ${hitThresholdAtr}× ATR within ${forwardBars} bars).`,
   };
 
   // Structured 5-Rule Trade Execution Map (Entry Zone, SL, TP1, TP2, TP3, R:R)
@@ -1242,6 +1306,60 @@ export function buildFiveRuleSystem(
     97
   );
 
+  const kTrend = buildKTrendReport({
+    candles,
+    symbol,
+    spotPrice: safeSpot,
+    opPrice,
+    ktrLevels,
+    prevRange,
+    bullMaCount: lastBullMaCount,
+    ma30Series,
+    ksiScore,
+    atr,
+  });
+
+  const synergy = buildFiveRuleSynergy({
+    candles,
+    symbol,
+    timeframe,
+    spotPrice: safeSpot,
+    atr,
+    opPrice,
+    opPosition,
+    mlpPrice,
+    mlpPosition,
+    dualConfluence,
+    ccryColor,
+    bullMaCount: lastBullMaCount,
+    ma30: ma30Last,
+    ma30Series,
+    ribbonSeries,
+    smoothKsi,
+    ksiBias,
+    ksiScore,
+    diamondPosition,
+    diamondQualityScore,
+    activeLine,
+    recentHigh,
+    recentLow,
+    bullTrap,
+    bearTrap,
+    divergenceWarning,
+    verdict,
+    bullCount,
+    bearCount,
+    htfAlignment,
+    htfTargetTf: targetTf,
+    sessionLiquidity: sessionGate.liquidity,
+    volatilityState: sessionGate.volatilityState,
+    newsBlackout,
+    newsCaution,
+    m5Active: isM5,
+    m5Status,
+    kTrend,
+  });
+
   return {
     symbol,
     verdict,
@@ -1301,18 +1419,8 @@ export function buildFiveRuleSystem(
     diamondAudit,
     tradeMap,
     m5Guard,
-    kTrend: buildKTrendReport({
-      candles,
-      symbol,
-      spotPrice: safeSpot,
-      opPrice,
-      ktrLevels,
-      prevRange,
-      bullMaCount: lastBullMaCount,
-      ma30Series,
-      ksiScore,
-      atr,
-    }),
+    kTrend,
+    synergy,
     rules,
     bars,
     updatedAt: Date.now(),

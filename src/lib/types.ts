@@ -641,9 +641,61 @@ export interface FiveRuleSystemReport {
   };
   zoneLock?: ZoneLockState;
   kTrend?: KTrendReport;
+  synergy?: FiveRuleSynergyReport;
   rules: FiveRuleItem[];
   bars: FiveRuleChartBar[];
   updatedAt: number;
+}
+
+export type SetupArchetype =
+  | 'CLEAN_BREAKOUT'
+  | 'PULLBACK_CONTINUATION'
+  | 'MEAN_REVERSION_EXTREME'
+  | 'LIQUIDITY_SWEEP'
+  | 'DEAD_CHOP'
+  | 'BUILDING_BIAS';
+
+export interface FiveRuleSynergyPair {
+  id: string;
+  pair: string;
+  title: string;
+  status: 'SYNERGY' | 'CONFLICT' | 'NEUTRAL';
+  impact: number; // -15..+15
+  summary: string;
+}
+
+export interface FiveRuleBacktestBucket {
+  label: string;
+  minAligned: number;
+  maxAligned: number;
+  trades: number;
+  wins: number;
+  losses: number;
+  hitRatePct: number;
+  avgR: number;
+  profitFactor: number;
+}
+
+export interface FiveRuleSynergyReport {
+  archetype: SetupArchetype;
+  archetypeLabel: string;
+  archetypeDetail: string;
+  weightedScore: number; // 0..100
+  weightedBias: 'BULLISH' | 'BEARISH' | 'NEUTRAL';
+  riskMultiplier: 0 | 0.25 | 0.5 | 1;
+  riskLabel: 'FULL (1.0×)' | 'HALF (0.5×)' | 'PROBE (0.25×)' | 'STAND ASIDE (0.0×)';
+  riskReasons: string[];
+  nextTrigger: string;
+  synergyScore: number; // -100..+100 net pair synergy
+  pairs: FiveRuleSynergyPair[];
+  backtest: {
+    lookbackBars: number;
+    horizonBars: number;
+    totalSamples: number;
+    bestBucketLabel: string;
+    buckets: FiveRuleBacktestBucket[];
+    note: string;
+  };
 }
 
 export interface KTrendLevelStat {

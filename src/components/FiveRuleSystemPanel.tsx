@@ -117,14 +117,14 @@ export function FiveRuleSystemPanel({
   onOpenTerminal?: () => void;
 }) {
   const [selectedId, setSelectedId] = useState<'01' | '02' | '03' | '04' | '05'>('01');
-  const [studyTab, setStudyTab] = useState<'rule' | 'zone' | 'ktrend' | 'm5' | 'gates' | 'audit' | 'assistant'>(
-    timeframe === 'M5' ? 'm5' : 'ktrend'
-  );
+  const [studyTab, setStudyTab] = useState<
+    'synergy' | 'rule' | 'zone' | 'ktrend' | 'm5' | 'gates' | 'audit' | 'assistant'
+  >(timeframe === 'M5' ? 'm5' : 'synergy');
   const drawerRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     setStudyTab((prev) =>
-      prev === 'assistant' ? 'assistant' : timeframe === 'M5' ? 'm5' : 'ktrend'
+      prev === 'assistant' ? 'assistant' : timeframe === 'M5' ? 'm5' : 'synergy'
     );
   }, [timeframe]);
 
@@ -456,6 +456,7 @@ export function FiveRuleSystemPanel({
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.06] bg-[#090B0E] px-3 py-2">
             <div className="flex flex-wrap items-center gap-1">
               {[
+                { id: 'synergy' as const, label: 'Synergy & Playbook' },
                 { id: 'ktrend' as const, label: 'K Trend' },
                 { id: 'zone' as const, label: 'Zone Lock' },
                 { id: 'rule' as const, label: 'Rule Deep Study' },
@@ -479,6 +480,7 @@ export function FiveRuleSystemPanel({
                   }`}
                 >
                   {t.id === 'assistant' && <Sparkles className="h-3 w-3" />}
+                  {t.id === 'synergy' && <Layers className="h-3 w-3" />}
                   {t.id === 'zone' && <Lock className="h-3 w-3" />}
                   {t.id === 'ktrend' && <Activity className="h-3 w-3" />}
                   {t.label}
@@ -582,6 +584,197 @@ export function FiveRuleSystemPanel({
           </div>
 
           <div className="p-4 space-y-3">
+            {studyTab === 'synergy' && report.synergy && (() => {
+              const syn = report.synergy;
+              const riskTone =
+                syn.riskMultiplier === 1
+                  ? 'text-emerald-300 border-emerald-500/35 bg-emerald-500/[0.08]'
+                  : syn.riskMultiplier === 0.5
+                  ? 'text-amber-300 border-amber-500/35 bg-amber-500/[0.08]'
+                  : syn.riskMultiplier === 0.25
+                  ? 'text-orange-300 border-orange-500/35 bg-orange-500/[0.08]'
+                  : 'text-rose-300 border-rose-500/35 bg-rose-500/[0.08]';
+              const biasColor =
+                syn.weightedBias === 'BULLISH'
+                  ? 'text-emerald-400'
+                  : syn.weightedBias === 'BEARISH'
+                  ? 'text-rose-400'
+                  : 'text-slate-300';
+              return (
+                <div className="space-y-4">
+                  {/* Playbook Header */}
+                  <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-white/[0.07] pb-4">
+                    <div className="space-y-1.5 max-w-2xl">
+                      <div className="flex flex-wrap items-center gap-2 text-xs">
+                        <Layers className="h-4 w-4 text-amber-400 shrink-0" />
+                        <span className="font-display text-sm font-bold text-white">
+                          5-Rule Synergy & Playbook
+                        </span>
+                        <span className="text-slate-600">·</span>
+                        <span className="font-mono text-[11px] font-bold text-amber-300">
+                          {syn.archetypeLabel}
+                        </span>
+                        <span className="text-slate-600">·</span>
+                        <span className={`font-mono text-[11px] font-semibold tabular-nums ${biasColor}`}>
+                          {syn.weightedBias} {syn.weightedScore}/100
+                        </span>
+                      </div>
+                      <p className="text-xs leading-relaxed text-slate-300">{syn.archetypeDetail}</p>
+                      <p className="text-[11px] font-mono text-amber-200/90">
+                        Next Trigger: {syn.nextTrigger}
+                      </p>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-4 shrink-0 sm:border-l sm:border-white/[0.08] sm:pl-5 font-mono tabular-nums">
+                      <div>
+                        <div className="font-sans text-[10px] text-slate-400">Net Synergy</div>
+                        <div
+                          className={`mt-0.5 text-lg font-bold ${
+                            syn.synergyScore >= 15
+                              ? 'text-emerald-400'
+                              : syn.synergyScore <= -10
+                              ? 'text-rose-400'
+                              : 'text-slate-200'
+                          }`}
+                        >
+                          {syn.synergyScore >= 0 ? `+${syn.synergyScore}` : syn.synergyScore}
+                        </div>
+                      </div>
+                      <div className={`rounded-lg border px-3 py-2 ${riskTone}`}>
+                        <div className="font-sans text-[10px] opacity-80">Risk Size Guide</div>
+                        <div className="mt-0.5 text-sm font-bold">{syn.riskLabel}</div>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Risk Sizing Reasons */}
+                  <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-slate-400">
+                    <span className="font-semibold text-slate-300">Sizing Basis:</span>
+                    {syn.riskReasons.map((r) => (
+                      <span key={r} className="inline-flex items-center gap-1.5">
+                        <span className="h-1 w-1 rounded-full bg-amber-400" />
+                        {r}
+                      </span>
+                    ))}
+                  </div>
+
+                  {/* 6-Pair Rule Interaction Matrix */}
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between text-[11px]">
+                      <span className="font-semibold text-white">6-Pair Rule Synergy Matrix</span>
+                      <span className="font-mono text-slate-400 tabular-nums">
+                        {syn.pairs.filter((p) => p.status === 'SYNERGY').length} synergy ·{' '}
+                        {syn.pairs.filter((p) => p.status === 'CONFLICT').length} conflict
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-2.5">
+                      {syn.pairs.map((pair) => {
+                        const cls =
+                          pair.status === 'SYNERGY'
+                            ? 'border-emerald-500/25 bg-emerald-500/[0.04]'
+                            : pair.status === 'CONFLICT'
+                            ? 'border-rose-500/25 bg-rose-500/[0.04]'
+                            : 'border-white/[0.07] bg-white/[0.02]';
+                        const badgeCls =
+                          pair.status === 'SYNERGY'
+                            ? 'text-emerald-400'
+                            : pair.status === 'CONFLICT'
+                            ? 'text-rose-400'
+                            : 'text-slate-400';
+                        return (
+                          <div key={pair.id} className={`rounded-lg border p-3 ${cls}`}>
+                            <div className="flex items-center justify-between gap-2 font-mono text-[11px] tabular-nums">
+                              <span className="font-bold text-white">{pair.pair}</span>
+                              <span className={`font-semibold ${badgeCls}`}>
+                                {pair.status} {pair.impact >= 0 ? `+${pair.impact}` : pair.impact}
+                              </span>
+                            </div>
+                            <div className="mt-1 text-[11px] font-semibold text-slate-200">
+                              {pair.title}
+                            </div>
+                            <p className="mt-0.5 text-[11px] leading-relaxed text-slate-400">
+                              {pair.summary}
+                            </p>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* Zero-Lookahead Alignment Backtest Comparison */}
+                  <div className="space-y-2 border-t border-white/[0.07] pt-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                      <span className="font-semibold text-white">
+                        Live Zero-Lookahead Backtest (Rule Alignment Edge)
+                      </span>
+                      <span className="font-mono text-emerald-300 tabular-nums">
+                        Best Bucket: {syn.backtest.bestBucketLabel} · {syn.backtest.totalSamples} samples
+                      </span>
+                    </div>
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-left font-mono text-[11px] tabular-nums">
+                        <thead>
+                          <tr className="border-b border-white/[0.08] text-[10px] text-slate-400 font-sans">
+                            <th className="py-1.5 pr-3 font-medium">Alignment Bucket</th>
+                            <th className="py-1.5 px-2 font-medium text-right">Samples</th>
+                            <th className="py-1.5 px-2 font-medium text-right">W / L</th>
+                            <th className="py-1.5 px-3 font-medium w-44">Hit Rate (+1 ATR)</th>
+                            <th className="py-1.5 px-2 font-medium text-right">Avg R</th>
+                            <th className="py-1.5 pl-2 font-medium text-right">Profit Factor</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-white/[0.05]">
+                          {syn.backtest.buckets.map((bk) => (
+                            <tr key={bk.label} className="hover:bg-white/[0.02]">
+                              <td className="py-2 pr-3 font-semibold text-white">{bk.label}</td>
+                              <td className="py-2 px-2 text-right text-slate-300">{bk.trades}</td>
+                              <td className="py-2 px-2 text-right text-slate-300">
+                                {bk.wins}W / {bk.losses}L
+                              </td>
+                              <td className="py-2 px-3">
+                                <div className="flex items-center gap-2">
+                                  <div className="h-1.5 flex-1 rounded-full bg-white/[0.08] overflow-hidden">
+                                    <div
+                                      className={`h-full rounded-full ${
+                                        bk.hitRatePct >= 55
+                                          ? 'bg-emerald-400'
+                                          : bk.hitRatePct >= 45
+                                          ? 'bg-amber-400'
+                                          : 'bg-rose-400'
+                                      }`}
+                                      style={{ width: `${Math.min(100, Math.max(0, bk.hitRatePct))}%` }}
+                                    />
+                                  </div>
+                                  <span className="w-9 text-right text-white font-semibold">
+                                    {bk.hitRatePct}%
+                                  </span>
+                                </div>
+                              </td>
+                              <td
+                                className={`py-2 px-2 text-right font-semibold ${
+                                  bk.avgR > 0
+                                    ? 'text-emerald-400'
+                                    : bk.avgR < 0
+                                    ? 'text-rose-400'
+                                    : 'text-slate-400'
+                                }`}
+                              >
+                                {bk.avgR >= 0 ? `+${bk.avgR.toFixed(2)}` : bk.avgR.toFixed(2)}R
+                              </td>
+                              <td className="py-2 pl-2 text-right text-slate-200">
+                                {bk.profitFactor.toFixed(2)}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                    <p className="text-[10.5px] text-slate-500">{syn.backtest.note}</p>
+                  </div>
+                </div>
+              );
+            })()}
+
             {studyTab === 'ktrend' && report.kTrend && (() => {
               const kt = report.kTrend;
               const isBull = kt.score >= 22;

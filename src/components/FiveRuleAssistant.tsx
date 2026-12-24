@@ -20,10 +20,10 @@ interface ChatMessage {
 
 const QUICK_PROMPTS = [
   'សង្ខេបស្ថានភាព 5 Rules ពេលនេះ',
+  'វិភាគ Synergy, Risk Size & Backtest',
   'វិភាគ K Trend & តំបន់ KTR ពេលនេះ',
   'តើ Diamond ចេញនេះគួរទុកចិត្តទេ?',
   'ពិនិត្យ M5 Shield & Fakeout Risk',
-  'ពន្យល់ពី OP, MLP និង KTR ពេលនេះ',
   'Entry / SL / TP ល្អបំផុតពេលនេះ?',
 ];
 

@@ -203,6 +203,23 @@ function buildLiveContext(snapshot: MarketSnapshotResponse): string {
             })),
           }
         : null,
+      synergyPlaybook: f?.synergy
+        ? {
+            archetype: f.synergy.archetypeLabel,
+            weightedBias: `${f.synergy.weightedBias} (${f.synergy.weightedScore}/100)`,
+            netSynergy: f.synergy.synergyScore,
+            riskSize: f.synergy.riskLabel,
+            riskReasons: f.synergy.riskReasons,
+            nextTrigger: f.synergy.nextTrigger,
+            pairMatrix: f.synergy.pairs.map((p) => ({
+              pair: p.pair,
+              status: p.status,
+              impact: p.impact,
+              summary: p.summary,
+            })),
+            alignmentBacktest: f.synergy.backtest.buckets,
+          }
+        : null,
       topNews: snapshot.news.items.slice(0, 3).map((n) => ({
         title: n.title,
         sentiment: n.sentiment,

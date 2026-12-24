@@ -501,5 +501,30 @@ test('K Trend deep analyzer detects uptrend vs range chop, computes range exhaus
   assert.equal(ktFlat.regime, 'RANGE_CHOP');
 });
 
+test('5-rule synergy engine builds 6-pair matrix, enforces 0x risk on news blackout, runs zero-lookahead backtest, and aligns M5 diamondAudit', async () => {
+  const { buildFiveRuleSystem } = await import('../src/lib/five-rule-system.ts');
+  const trendCandles = makeTrendingCandles(160);
+  const lastPrice = trendCandles[trendCandles.length - 1].close;
 
+  const normalM15 = buildFiveRuleSystem(trendCandles, 'XAUUSD', lastPrice, 0.5, 'M15');
+  assert.ok(normalM15.synergy, 'synergy report should be generated');
+  assert.equal(normalM15.synergy.pairs.length, 6);
+  assert.ok(normalM15.synergy.weightedScore >= 10 && normalM15.synergy.weightedScore <= 98);
+  assert.equal(normalM15.synergy.backtest.buckets.length, 3);
+  assert.ok(normalM15.synergy.backtest.totalSamples >= 0);
+  assert.ok(normalM15.diamondAudit!.note.includes('5-bar'));
 
+  const m5Report = buildFiveRuleSystem(trendCandles, 'XAUUSD', lastPrice, 0.5, 'M5');
+  assert.ok(m5Report.diamondAudit!.note.includes('7-bar M5'));
+  assert.ok(m5Report.rules.find((r) => r.key === 'diamond')!.description.includes('7-bar'));
+
+  const blackoutReport = buildFiveRuleSystem(trendCandles, 'XAUUSD', lastPrice, 0.5, 'M15', {
+    score: -50,
+    highImpactActive: true,
+    noTradeWindow: true,
+    noTradeReason: 'FOMC Rate Decision blackout',
+  });
+  assert.equal(blackoutReport.synergy!.riskMultiplier, 0);
+  assert.equal(blackoutReport.synergy!.riskLabel, 'STAND ASIDE (0.0×)');
+  assert.equal(blackoutReport.synergy!.archetype, 'DEAD_CHOP');
+});
