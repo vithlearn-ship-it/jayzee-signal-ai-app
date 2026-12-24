@@ -1,9 +1,10 @@
-import { useId, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type {
   FiveRuleChartBar,
   FiveRuleSystemReport,
   SymbolPair,
   TickerSnapshot,
+  Timeframe,
 } from '../lib/types.ts';
 
 function fmt(val: number, symbol: SymbolPair): string {
@@ -13,18 +14,61 @@ function fmt(val: number, symbol: SymbolPair): string {
   });
 }
 
+function fmtShort(val: number, symbol: SymbolPair): string {
+  return val.toFixed(symbol === 'XAUUSD' ? 2 : 1);
+}
+
+const TF_DURATION_MS: Record<Timeframe, number> = {
+  M5: 5 * 60_000,
+  M15: 15 * 60_000,
+  H1: 60 * 60_000,
+  H4: 4 * 60 * 60_000,
+  D1: 24 * 60 * 60_000,
+};
+
+function formatCountdown(remainingMs: number, timeframe: Timeframe): string {
+  const totalSec = Math.max(0, Math.floor(remainingMs / 1000));
+  const hrs = Math.floor(totalSec / 3600);
+  const mins = Math.floor((totalSec % 3600) / 60);
+  const secs = totalSec % 60;
+  if (timeframe === 'D1' || timeframe === 'H4' || hrs > 0) {
+    return `${String(hrs).padStart(2, '0')}:${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+  }
+  return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+}
+
+function formatDateTimeShort(timeMs: number): string {
+  const d = new Date(timeMs);
+  const day = String(d.getUTCDate()).padStart(2, '0');
+  const mon = String(d.getUTCMonth() + 1).padStart(2, '0');
+  const hh = String(d.getUTCHours()).padStart(2, '0');
+  const mm = String(d.getUTCMinutes()).padStart(2, '0');
+  return `${day}/${mon} ${hh}:${mm}`;
+}
+
+function formatAxisTime(timeMs: number, timeframe: Timeframe): string {
+  const d = new Date(timeMs);
+  const day = String(d.getUTCDate()).padStart(2, '0');
+  const mon = d.toLocaleString('en-US', { month: 'short', timeZone: 'UTC' });
+  const hh = String(d.getUTCHours()).padStart(2, '0');
+  const mm = String(d.getUTCMinutes()).padStart(2, '0');
+  if (timeframe === 'D1') return `${day} ${mon}`;
+  return `${day} ${mon} ${hh}:${mm}`;
+}
+
 export type ActiveRuleKey = 'op' | 'ccry' | 'mlp' | 'ksi' | 'diamond';
 
-interface LevelLine {
+interface LadderLine {
   id: string;
   label: string;
   price: number;
   color: string;
   badgeBg: string;
   badgeText: string;
-  dashed: boolean;
+  dashed?: string;
   strokeWidth: number;
   emphasis: boolean;
+  style: 'rail' | 'inline-center' | 'inline-right' | 'kcb';
   y: number;
   badgeY: number;
 }
@@ -34,24 +78,38 @@ const ZOOM_OPTIONS = [36, 60, 90] as const;
 export function FiveRuleTradingChart({
   report,
   symbol,
+  timeframe = 'M15',
   liveTicker,
   activeKey,
   compact = false,
 }: {
   report: FiveRuleSystemReport;
   symbol: SymbolPair;
+  timeframe?: Timeframe;
   liveTicker?: TickerSnapshot | null;
   activeKey: ActiveRuleKey;
   compact?: boolean;
 }) {
-  const uid = useId().replace(/[^a-zA-Z0-9_-]/g, '');
-  const [barWindow, setBarWindow] = useState<number>(compact ? 36 : 60);
+  const [barWindow, setBarWindow] = useState<number>(compact ? 36 : 48);
   const [showKtr, setShowKtr] = useState(true);
   const [showMa30, setShowMa30] = useState(true);
   const [showDiamond, setShowDiamond] = useState(true);
   const [showSubPanes, setShowSubPanes] = useState(true);
   const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
   const [cursorY, setCursorY] = useState<number | null>(null);
+  const [nowMs, setNowMs] = useState(() => Date.now());
+
+  // Live UTC candle countdown ticker
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      setNowMs(Date.now());
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  const tfMs = TF_DURATION_MS[timeframe] ?? 15 * 60_000;
+  const remainingMs = tfMs - (nowMs % tfMs);
+  const countdownText = formatCountdown(remainingMs, timeframe);
 
   const livePrice =
     liveTicker && liveTicker.price > 0
@@ -74,27 +132,42 @@ export function FiveRuleTradingChart({
     return updated;
   }, [report.bars, barWindow, liveTicker]);
 
+  // Dynamic Pane 2 / Pane 3 titles matching real live institutional flow
+  const lastBar = visibleBars[visibleBars.length - 1] ?? null;
+  const isSellingNow =
+    lastBar?.ksiBias === 'RED' ||
+    (report.ksi.bias === 'RED' && lastBar?.ksiBias !== 'GREEN');
+  const flowTitle = isSellingNow ? 'BOYS SELLING' : 'BOYS BUYING';
+  const strengthTitle = isSellingNow ? 'BEARISHNESS' : 'BULLISHNESS';
+
   const computed = useMemo(() => {
     if (visibleBars.length === 0) return null;
 
     const isBelowOp = livePrice < report.op.price;
-    const ktr1 = isBelowOp ? report.op.ktrLevels.down1 : report.op.ktrLevels.up1;
-    const ktr2 = isBelowOp ? report.op.ktrLevels.down2 : report.op.ktrLevels.up2;
-    const ktr3 = isBelowOp ? report.op.ktrLevels.down3 : report.op.ktrLevels.up3;
-    const pivot02 = isBelowOp ? report.mlp.prevDayHigh : report.mlp.prevDayLow;
+    const ktrUp2 = report.op.ktrLevels.up2;
+    const ktrUp1 = report.op.ktrLevels.up1;
+    const ktrDn1 = report.op.ktrLevels.down1;
+    const ktrDn2 = report.op.ktrLevels.down2;
+    // Pivot 01 = real dynamic structural pivot (Diamond active line)
+    const pivot01 = report.diamond.activeLine;
+    // KCB = Key Confirmation Breakout level (real swing support when bearish/below OP, resistance when bullish)
+    const kcbLevel =
+      isSellingNow || isBelowOp
+        ? report.diamond.supportLine
+        : report.diamond.resistanceLine;
 
     const width = compact ? 760 : 1080;
     const priceTop = 26;
-    const priceHeight = compact ? 268 : 340;
+    const priceHeight = compact ? 305 : 378;
     const ksiTop = priceTop + priceHeight + (showSubPanes ? 24 : 0);
-    const ksiHeight = showSubPanes ? (compact ? 82 : 96) : 0;
+    const ksiHeight = showSubPanes ? (compact ? 88 : 102) : 0;
     const bullTop = ksiTop + ksiHeight + (showSubPanes ? 18 : 0);
-    const bullHeight = showSubPanes ? (compact ? 76 : 88) : 0;
+    const bullHeight = showSubPanes ? (compact ? 84 : 96) : 0;
     const height = showSubPanes
-      ? bullTop + bullHeight + 26
-      : priceTop + priceHeight + 28;
+      ? bullTop + bullHeight + 28
+      : priceTop + priceHeight + 30;
     const leftPad = 68;
-    const rightPad = 86;
+    const rightPad = 88;
     const plotW = width - leftPad - rightPad;
 
     const allPrices: number[] = [];
@@ -102,24 +175,17 @@ export function FiveRuleTradingChart({
       allPrices.push(b.high, b.low);
       if (showMa30) allPrices.push(b.ma30);
     }
-    allPrices.push(report.op.price, report.mlp.price, livePrice);
-    if (activeKey === 'mlp') allPrices.push(pivot02);
+    allPrices.push(report.op.price, report.mlp.price, livePrice, pivot01);
+    if (showDiamond) allPrices.push(kcbLevel);
     if (showKtr) {
-      allPrices.push(ktr1, ktr2);
-      if (activeKey === 'op') allPrices.push(ktr3);
-    }
-    if (showDiamond) {
-      allPrices.push(report.diamond.activeLine);
-      if (activeKey === 'diamond') {
-        allPrices.push(report.diamond.resistanceLine, report.diamond.supportLine);
-      }
+      allPrices.push(ktrUp2, ktrUp1, ktrDn1, ktrDn2);
     }
 
     const rawMin = Math.min(...allPrices);
     const rawMax = Math.max(...allPrices);
     const span = Math.max(rawMax - rawMin, rawMax * 0.0022 || 1);
-    const minP = rawMin - span * 0.08;
-    const maxP = rawMax + span * 0.08;
+    const minP = rawMin - span * 0.07;
+    const maxP = rawMax + span * 0.07;
 
     const yForPrice = (p: number) =>
       priceTop + ((maxP - p) / Math.max(maxP - minP, 1e-6)) * priceHeight;
@@ -129,169 +195,156 @@ export function FiveRuleTradingChart({
     const step = plotW / Math.max(visibleBars.length, 1);
     const xForIdx = (i: number) => leftPad + step * i + step / 2;
 
-    const rawLines: Array<Omit<LevelLine, 'y' | 'badgeY'>> = [
-      {
-        id: 'mlp',
-        label: 'MLP',
-        price: report.mlp.price,
-        color: '#facc15',
-        badgeBg: '#d4a348',
-        badgeText: '#090b0e',
-        dashed: true,
-        strokeWidth: activeKey === 'mlp' ? 2.1 : 1.05,
-        emphasis: activeKey === 'mlp',
-      },
-      {
-        id: 'pivot',
-        label: 'Pivot 02',
-        price: pivot02,
-        color: '#f472b6',
-        badgeBg: '#ec4899',
-        badgeText: '#ffffff',
-        dashed: true,
-        strokeWidth: activeKey === 'mlp' ? 1.8 : 0.9,
-        emphasis: activeKey === 'mlp',
-      },
-      {
-        id: 'op',
-        label: 'OP',
-        price: report.op.price,
-        color: '#f8fafc',
-        badgeBg: '#f8fafc',
-        badgeText: '#090b0e',
-        dashed: false,
-        strokeWidth: activeKey === 'op' ? 2.6 : 1.8,
-        emphasis: activeKey === 'op',
-      },
-      {
-        id: 'price',
-        label: 'LIVE',
-        price: livePrice,
-        color: isBelowOp ? '#fb7185' : '#34d399',
-        badgeBg: isBelowOp ? '#e11d48' : '#10b981',
-        badgeText: '#ffffff',
-        dashed: true,
-        strokeWidth: 1.25,
-        emphasis: true,
-      },
-    ];
+    const rawLines: Array<Omit<LadderLine, 'y' | 'badgeY'>> = [];
 
     if (showKtr) {
       rawLines.push(
         {
-          id: 'ktr1',
-          label: 'KTR-1',
-          price: ktr1,
+          id: 'ktr+2',
+          label: 'KTR+2',
+          price: ktrUp2,
+          color: '#facc15',
+          badgeBg: '#eab308',
+          badgeText: '#090b0e',
+          dashed: '7 6',
+          strokeWidth: activeKey === 'op' ? 1.55 : 1.25,
+          emphasis: activeKey === 'op' || true,
+          style: 'rail',
+        },
+        {
+          id: 'ktr+1',
+          label: 'KTR+1',
+          price: ktrUp1,
           color: '#4ade80',
           badgeBg: '#4ade80',
           badgeText: '#090b0e',
-          dashed: true,
-          strokeWidth: activeKey === 'op' ? 1.6 : 1.1,
-          emphasis: activeKey === 'op',
+          dashed: '7 6',
+          strokeWidth: activeKey === 'op' ? 1.55 : 1.25,
+          emphasis: true,
+          style: 'rail',
         },
         {
-          id: 'ktr2',
+          id: 'ktr-1',
+          label: 'KTR-1',
+          price: ktrDn1,
+          color: '#4ade80',
+          badgeBg: '#4ade80',
+          badgeText: '#090b0e',
+          dashed: '7 6',
+          strokeWidth: activeKey === 'op' ? 1.55 : 1.25,
+          emphasis: true,
+          style: 'rail',
+        },
+        {
+          id: 'ktr-2',
           label: 'KTR-2',
-          price: ktr2,
+          price: ktrDn2,
           color: '#facc15',
-          badgeBg: '#facc15',
+          badgeBg: '#eab308',
           badgeText: '#090b0e',
-          dashed: true,
-          strokeWidth: activeKey === 'op' ? 1.5 : 1.0,
-          emphasis: activeKey === 'op',
-        },
-        {
-          id: 'ktr3',
-          label: 'KTR-3',
-          price: ktr3,
-          color: '#fb923c',
-          badgeBg: '#fb923c',
-          badgeText: '#090b0e',
-          dashed: true,
-          strokeWidth: activeKey === 'op' ? 1.5 : 1.0,
-          emphasis: activeKey === 'op',
+          dashed: '7 6',
+          strokeWidth: activeKey === 'op' ? 1.55 : 1.25,
+          emphasis: true,
+          style: 'rail',
         }
       );
     }
 
-    if (showMa30) {
-      rawLines.push({
-        id: 'ma30',
-        label: '30MA',
-        price: report.ccry.ma30,
-        color: '#22c55e',
-        badgeBg: '#22c55e',
-        badgeText: '#090b0e',
-        dashed: false,
-        strokeWidth: activeKey === 'ccry' ? 2.0 : 1.1,
-        emphasis: activeKey === 'ccry',
-      });
-    }
+    // Pivot 01 (solid pink/magenta horizontal line)
+    rawLines.push({
+      id: 'pivot01',
+      label: 'Pivot 01',
+      price: pivot01,
+      color: '#ec4899',
+      badgeBg: '#ec4899',
+      badgeText: '#ffffff',
+      strokeWidth: activeKey === 'mlp' || activeKey === 'diamond' ? 2.1 : 1.55,
+      emphasis: true,
+      style: 'rail',
+    });
 
+    // OP (dotted white line with inline centered OP(price) text)
+    rawLines.push({
+      id: 'op',
+      label: `OP(${fmtShort(report.op.price, symbol)})`,
+      price: report.op.price,
+      color: '#e2e8f0',
+      badgeBg: '#f8fafc',
+      badgeText: '#090b0e',
+      dashed: '2.5 3.5',
+      strokeWidth: activeKey === 'op' ? 1.7 : 1.2,
+      emphasis: true,
+      style: 'inline-center',
+    });
+
+    // MLP (dotted warm line with inline right price (MLP) text)
+    rawLines.push({
+      id: 'mlp',
+      label: `${fmtShort(report.mlp.price, symbol)} (MLP)`,
+      price: report.mlp.price,
+      color: '#fbbf24',
+      badgeBg: '#d4a348',
+      badgeText: '#090b0e',
+      dashed: '2.5 3.5',
+      strokeWidth: activeKey === 'mlp' ? 1.7 : 1.15,
+      emphasis: true,
+      style: 'inline-right',
+    });
+
+    // KCB Confirmation Breakout line (dash-dot cyan-white line)
     if (showDiamond) {
       rawLines.push({
-        id: 'diamond',
-        label: 'DIAMOND',
-        price: report.diamond.activeLine,
-        color: '#22d3ee',
-        badgeBg: '#06b6d4',
+        id: 'kcb',
+        label: `KCB : ${fmtShort(kcbLevel, symbol)}`,
+        price: kcbLevel,
+        color: '#bae6fd',
+        badgeBg: '#0ea5e9',
         badgeText: '#090b0e',
-        dashed: true,
-        strokeWidth: activeKey === 'diamond' ? 2.2 : 1.1,
-        emphasis: activeKey === 'diamond',
+        dashed: '10 3 2 3',
+        strokeWidth: activeKey === 'diamond' ? 1.8 : 1.2,
+        emphasis: true,
+        style: 'kcb',
       });
-      if (activeKey === 'diamond') {
-        rawLines.push(
-          {
-            id: 'dres',
-            label: 'D-RES',
-            price: report.diamond.resistanceLine,
-            color: '#fb923c',
-            badgeBg: '#f97316',
-            badgeText: '#090b0e',
-            dashed: true,
-            strokeWidth: 1.2,
-            emphasis: true,
-          },
-          {
-            id: 'dsup',
-            label: 'D-SUP',
-            price: report.diamond.supportLine,
-            color: '#38bdf8',
-            badgeBg: '#38bdf8',
-            badgeText: '#090b0e',
-            dashed: true,
-            strokeWidth: 1.2,
-            emphasis: true,
-          }
-        );
-      }
     }
 
-    // Filter out lines outside the visible plot padding gracefully
-    const levelLines: LevelLine[] = rawLines
-      .map((l) => {
-        const y = yForPrice(l.price);
-        return {
-          ...l,
-          y: Math.max(priceTop - 4, Math.min(priceTop + priceHeight + 4, y)),
-          badgeY: Math.max(priceTop + 6, Math.min(priceTop + priceHeight - 6, y)),
-        };
-      })
+    // Live Price Line (clean slate/white rail tag + right live price badge)
+    rawLines.push({
+      id: 'price',
+      label: 'Price Line',
+      price: livePrice,
+      color: '#cbd5e1',
+      badgeBg: '#94a3b8',
+      badgeText: '#090b0e',
+      dashed: '3 3',
+      strokeWidth: 1.0,
+      emphasis: true,
+      style: 'rail',
+    });
+
+    const lines: LadderLine[] = rawLines.map((l) => {
+      const y = yForPrice(l.price);
+      return {
+        ...l,
+        y: Math.max(priceTop + 2, Math.min(priceTop + priceHeight - 2, y)),
+        badgeY: Math.max(priceTop + 8, Math.min(priceTop + priceHeight - 8, y)),
+      };
+    });
+
+    // Separate rail lines for anti-overlap pass on left/right side badges
+    const railLines = lines
+      .filter((l) => l.style === 'rail')
       .sort((a, b) => a.badgeY - b.badgeY);
-
-    // Anti-overlapping nudge pass for side badges
-    const minGap = 15;
-    for (let i = 1; i < levelLines.length; i++) {
-      if (levelLines[i].badgeY - levelLines[i - 1].badgeY < minGap) {
-        levelLines[i].badgeY = levelLines[i - 1].badgeY + minGap;
+    const minGap = 18;
+    for (let i = 1; i < railLines.length; i++) {
+      if (railLines[i].badgeY - railLines[i - 1].badgeY < minGap) {
+        railLines[i].badgeY = railLines[i - 1].badgeY + minGap;
       }
     }
-    const maxBadgeY = priceTop + priceHeight - 6;
-    if (levelLines.length > 0 && levelLines[levelLines.length - 1].badgeY > maxBadgeY) {
-      const overflow = levelLines[levelLines.length - 1].badgeY - maxBadgeY;
-      for (const item of levelLines) {
-        item.badgeY = Math.max(priceTop + 6, item.badgeY - overflow);
+    const maxBadgeY = priceTop + priceHeight - 8;
+    if (railLines.length > 0 && railLines[railLines.length - 1].badgeY > maxBadgeY) {
+      const overflow = railLines[railLines.length - 1].badgeY - maxBadgeY;
+      for (const item of railLines) {
+        item.badgeY = Math.max(priceTop + 8, item.badgeY - overflow);
       }
     }
 
@@ -309,10 +362,12 @@ export function FiveRuleTradingChart({
 
     return {
       isBelowOp,
-      ktr1,
-      ktr2,
-      ktr3,
-      pivot02,
+      ktrUp2,
+      ktrUp1,
+      ktrDn1,
+      ktrDn2,
+      pivot01,
+      kcbLevel,
       width,
       height,
       leftPad,
@@ -328,7 +383,7 @@ export function FiveRuleTradingChart({
       yForPrice,
       priceForY,
       xForIdx,
-      levels: levelLines,
+      lines,
       ma30Path,
       priceTicks,
     };
@@ -342,12 +397,19 @@ export function FiveRuleTradingChart({
     showMa30,
     showDiamond,
     showSubPanes,
+    isSellingNow,
+    symbol,
   ]);
 
   const hoveredBar: FiveRuleChartBar | null =
     hoveredIdx !== null && visibleBars[hoveredIdx]
       ? visibleBars[hoveredIdx]
       : visibleBars[visibleBars.length - 1] ?? null;
+
+  const barChgPct =
+    hoveredBar && hoveredBar.open > 0
+      ? ((hoveredBar.close - hoveredBar.open) / hoveredBar.open) * 100
+      : 0;
 
   const handleSvgMouseMove = (e: React.MouseEvent<SVGSVGElement>) => {
     if (!computed) return;
@@ -381,12 +443,12 @@ export function FiveRuleTradingChart({
     );
   }
 
-  const labelStep = Math.max(1, Math.round(visibleBars.length / (compact ? 6 : 8)));
+  const labelStep = Math.max(1, Math.round(visibleBars.length / (compact ? 4 : 6)));
 
   return (
-    <div className="rounded-lg border border-white/[0.09] bg-[#07090E] overflow-hidden">
-      {/* Unified Chart Toolbar: Zoom + Layer Toggles */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.06] bg-[#0B0E14] px-3 py-2">
+    <div className="rounded-lg border border-white/[0.09] bg-[#0A0D18] overflow-hidden">
+      {/* Compact Toolbar: Bars Zoom + Layer Toggles */}
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.07] bg-[#0D111C] px-3 py-2">
         <div className="flex flex-wrap items-center gap-1.5">
           <span className="text-[10px] font-mono uppercase tracking-wider text-slate-500 mr-1">
             Bars
@@ -412,14 +474,17 @@ export function FiveRuleTradingChart({
               </button>
             );
           })}
+          <span className="ml-2 font-mono text-[10px] text-amber-300 tabular-nums">
+            Next candle {countdownText}
+          </span>
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-mono">
           {[
-            { label: 'KTR', active: showKtr, toggle: () => setShowKtr((v) => !v), cls: 'text-emerald-300 border-emerald-500/35 bg-emerald-500/10' },
+            { label: 'KTR±', active: showKtr, toggle: () => setShowKtr((v) => !v), cls: 'text-emerald-300 border-emerald-500/35 bg-emerald-500/10' },
             { label: '30MA', active: showMa30, toggle: () => setShowMa30((v) => !v), cls: 'text-green-300 border-green-500/35 bg-green-500/10' },
-            { label: 'Diamond', active: showDiamond, toggle: () => setShowDiamond((v) => !v), cls: 'text-cyan-300 border-cyan-500/35 bg-cyan-500/10' },
-            { label: 'Flow/Osc', active: showSubPanes, toggle: () => setShowSubPanes((v) => !v), cls: 'text-sky-300 border-sky-500/35 bg-sky-500/10' },
+            { label: 'KCB/Pivot', active: showDiamond, toggle: () => setShowDiamond((v) => !v), cls: 'text-sky-300 border-sky-500/35 bg-sky-500/10' },
+            { label: 'Flow/Osc', active: showSubPanes, toggle: () => setShowSubPanes((v) => !v), cls: 'text-amber-300 border-amber-500/35 bg-amber-500/10' },
           ].map((btn) => (
             <button
               key={btn.label}
@@ -437,52 +502,54 @@ export function FiveRuleTradingChart({
         </div>
       </div>
 
-      {/* Interactive OHLC + 10-MA + KSI Telemetry Strip */}
+      {/* Exact OHLC Telemetry Line matching screenshot style */}
       {hoveredBar && (
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.06] bg-[#090B0E] px-3.5 py-1.5 font-mono text-[10px] sm:text-[11px] text-slate-400 tabular-nums">
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5">
+        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-b border-white/[0.06] bg-[#080B14] px-3.5 py-1.5 font-mono text-[10.5px] sm:text-[11px] tabular-nums">
+          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5">
+            <span className="text-slate-300">
+              {formatDateTimeShort(hoveredBar.time)}
+            </span>
             <span className="font-semibold text-slate-200">
-              {hoveredBar.label} UTC
+              JZS candle{' '}
+              <span
+                className={
+                  hoveredBar.candleColor === 'YELLOW'
+                    ? 'text-yellow-300'
+                    : hoveredBar.candleColor === 'RED'
+                    ? 'text-rose-400'
+                    : 'text-slate-400'
+                }
+              >
+                {hoveredBar.candleColor}
+              </span>
             </span>
-            <span>O {fmt(hoveredBar.open, symbol)}</span>
-            <span>H {fmt(hoveredBar.high, symbol)}</span>
-            <span>L {fmt(hoveredBar.low, symbol)}</span>
-            <span className="font-semibold text-white">
-              C {fmt(hoveredBar.close, symbol)}
+            <span className="text-slate-400">
+              O <span className="text-rose-300">{fmtShort(hoveredBar.open, symbol)}</span>
             </span>
-            <span
-              className={
-                hoveredBar.candleColor === 'YELLOW'
-                  ? 'text-yellow-300 font-semibold'
-                  : hoveredBar.candleColor === 'RED'
-                  ? 'text-rose-400 font-semibold'
-                  : 'text-slate-400'
-              }
-            >
-              {hoveredBar.candleColor} ({hoveredBar.bullMaCount}/10 MA)
+            <span className="text-slate-400">
+              H <span className="text-rose-300">{fmtShort(hoveredBar.high, symbol)}</span>
             </span>
-          </div>
-          <div className="flex items-center gap-3">
-            <span
-              className={
-                hoveredBar.ksiBias === 'GREEN'
-                  ? 'text-emerald-400'
-                  : 'text-rose-400'
-              }
-            >
-              Boys Buying: {hoveredBar.ksiBias} (
-              {hoveredBar.ksiValue >= 0 ? '+' : ''}
-              {hoveredBar.ksiValue.toFixed(0)})
+            <span className="text-slate-400">
+              L <span className="text-rose-300">{fmtShort(hoveredBar.low, symbol)}</span>
             </span>
-            <span className="text-sky-400">
-              Bullishness: {Math.round(hoveredBar.bullishness * 4)}
+            <span className="text-slate-400">
+              C <span className="text-white font-semibold">{fmtShort(hoveredBar.close, symbol)}</span>
+            </span>
+            <span className={barChgPct >= 0 ? 'text-emerald-400' : 'text-rose-400'}>
+              Chg {barChgPct >= 0 ? '+' : ''}
+              {barChgPct.toFixed(2)}%
             </span>
           </div>
+          <span className="text-slate-400 text-[10px]">
+            {hoveredBar.bullMaCount}/10 MAs · {flowTitle}{' '}
+            {hoveredBar.ksiValue >= 0 ? '+' : ''}
+            {hoveredBar.ksiValue.toFixed(0)}
+          </span>
         </div>
       )}
 
       {/* Multi-Pane Real-Price SVG Trading Chart */}
-      <div className="p-1.5 sm:p-2.5">
+      <div className="p-1 sm:p-2 bg-[#0A0D18]">
         <svg
           viewBox={`0 0 ${computed.width} ${computed.height}`}
           className="w-full h-auto block select-none cursor-crosshair"
@@ -492,7 +559,17 @@ export function FiveRuleTradingChart({
             setCursorY(null);
           }}
         >
-          {/* Horizontal price grid & scale */}
+          {/* Right Price Axis Divider Line */}
+          <line
+            x1={computed.width - computed.rightPad}
+            x2={computed.width - computed.rightPad}
+            y1={0}
+            y2={computed.height - 22}
+            stroke="rgba(148,163,184,0.22)"
+            strokeWidth={1}
+          />
+
+          {/* Horizontal Price Grid & Clean Axis Labels */}
           {computed.priceTicks.map((tick, idx) => {
             const y = computed.yForPrice(tick);
             return (
@@ -502,23 +579,23 @@ export function FiveRuleTradingChart({
                   x2={computed.width - computed.rightPad}
                   y1={y}
                   y2={y}
-                  stroke="rgba(148,163,184,0.07)"
+                  stroke="rgba(148,163,184,0.08)"
                   strokeWidth={1}
                 />
                 <text
-                  x={computed.width - computed.rightPad + 6}
-                  y={y + 3}
-                  fill="#64748b"
-                  fontSize="9"
+                  x={computed.width - computed.rightPad + 8}
+                  y={y + 3.5}
+                  fill="#cbd5e1"
+                  fontSize="10"
                   fontFamily="JetBrains Mono, monospace"
                 >
-                  {fmt(tick, symbol)}
+                  {fmtShort(tick, symbol)}
                 </text>
               </g>
             );
           })}
 
-          {/* Vertical time grid */}
+          {/* Subtle Vertical Grid */}
           {visibleBars.map((b, i) => {
             if (i % labelStep !== 0) return null;
             const x = computed.xForIdx(i);
@@ -528,71 +605,208 @@ export function FiveRuleTradingChart({
                 x1={x}
                 x2={x}
                 y1={computed.priceTop}
-                y2={computed.height - 20}
+                y2={computed.height - 22}
                 stroke="rgba(148,163,184,0.05)"
                 strokeWidth={1}
               />
             );
           })}
 
-          {/* OP / MLP / Pivot 02 / KTR-1..3 / 30MA / Diamond / Live Price lines */}
-          {computed.levels.map((lvl) => (
-            <g key={lvl.id} opacity={lvl.emphasis ? 1 : 0.72}>
-              <line
-                x1={computed.leftPad}
-                x2={computed.width - computed.rightPad}
-                y1={lvl.y}
-                y2={lvl.y}
-                stroke={lvl.color}
-                strokeWidth={lvl.strokeWidth}
-                strokeDasharray={lvl.dashed ? '5 4' : undefined}
-              />
-              {/* Left tag */}
-              <g>
+          {/* Subtle JayZee branding watermark inside chart */}
+          <text
+            x={computed.leftPad + computed.plotW * 0.5}
+            y={computed.priceTop + 42}
+            textAnchor="middle"
+            fill="rgba(251,191,36,0.16)"
+            fontSize={compact ? '16' : '20'}
+            fontWeight="800"
+            fontFamily="Plus Jakarta Sans, sans-serif"
+            letterSpacing="4"
+          >
+            JAYZEE SIGNAL AI
+          </text>
+          <text
+            x={computed.leftPad + computed.plotW * 0.5}
+            y={computed.priceTop + computed.priceHeight * 0.52}
+            textAnchor="middle"
+            fill="rgba(251,191,36,0.045)"
+            fontSize={compact ? '34' : '48'}
+            fontWeight="800"
+            fontFamily="Plus Jakarta Sans, sans-serif"
+            letterSpacing="8"
+          >
+            JAYZEE
+          </text>
+
+          {/* Horizontal KTR± / Pivot 01 / Price Line / OP / MLP / KCB lines */}
+          {computed.lines.map((lvl) => {
+            if (lvl.style === 'inline-center') {
+              const labelW = Math.max(88, lvl.label.length * 6.9 + 14);
+              const centerX = computed.leftPad + computed.plotW * 0.54;
+              return (
+                <g key={lvl.id} opacity={lvl.emphasis ? 0.96 : 0.72}>
+                  <line
+                    x1={computed.leftPad}
+                    x2={computed.width - computed.rightPad}
+                    y1={lvl.y}
+                    y2={lvl.y}
+                    stroke={lvl.color}
+                    strokeWidth={lvl.strokeWidth}
+                    strokeDasharray={lvl.dashed}
+                  />
+                  <rect
+                    x={centerX - labelW / 2}
+                    y={lvl.y - 8}
+                    width={labelW}
+                    height={16}
+                    rx={2}
+                    fill="#0A0D18"
+                  />
+                  <text
+                    x={centerX}
+                    y={lvl.y + 3.5}
+                    textAnchor="middle"
+                    fill="#f8fafc"
+                    fontSize="10"
+                    fontWeight="600"
+                    fontFamily="JetBrains Mono, monospace"
+                  >
+                    {lvl.label}
+                  </text>
+                </g>
+              );
+            }
+
+            if (lvl.style === 'inline-right') {
+              const labelW = Math.max(96, lvl.label.length * 6.8 + 14);
+              const boxX = computed.width - computed.rightPad - labelW - 10;
+              return (
+                <g key={lvl.id} opacity={lvl.emphasis ? 0.96 : 0.75}>
+                  <line
+                    x1={computed.leftPad}
+                    x2={computed.width - computed.rightPad}
+                    y1={lvl.y}
+                    y2={lvl.y}
+                    stroke={lvl.color}
+                    strokeWidth={lvl.strokeWidth}
+                    strokeDasharray={lvl.dashed}
+                  />
+                  <rect
+                    x={boxX}
+                    y={lvl.y - 8}
+                    width={labelW}
+                    height={16}
+                    rx={2}
+                    fill="#0A0D18"
+                  />
+                  <text
+                    x={boxX + labelW / 2}
+                    y={lvl.y + 3.5}
+                    textAnchor="middle"
+                    fill="#fde68a"
+                    fontSize="10"
+                    fontWeight="600"
+                    fontFamily="JetBrains Mono, monospace"
+                  >
+                    {lvl.label}
+                  </text>
+                </g>
+              );
+            }
+
+            if (lvl.style === 'kcb') {
+              const labelW = Math.max(92, lvl.label.length * 6.8 + 12);
+              const boxX = computed.width - computed.rightPad - labelW - 8;
+              return (
+                <g key={lvl.id} opacity={lvl.emphasis ? 0.95 : 0.75}>
+                  <line
+                    x1={computed.leftPad}
+                    x2={computed.width - computed.rightPad}
+                    y1={lvl.y}
+                    y2={lvl.y}
+                    stroke={lvl.color}
+                    strokeWidth={lvl.strokeWidth}
+                    strokeDasharray={lvl.dashed}
+                  />
+                  <rect
+                    x={boxX}
+                    y={lvl.y - 16}
+                    width={labelW}
+                    height={14}
+                    rx={2}
+                    fill="#0A0D18"
+                    opacity={0.9}
+                  />
+                  <text
+                    x={boxX + labelW - 4}
+                    y={lvl.y - 5}
+                    textAnchor="end"
+                    fill="#e0f2fe"
+                    fontSize="10"
+                    fontWeight="600"
+                    fontFamily="JetBrains Mono, monospace"
+                  >
+                    {lvl.label}
+                  </text>
+                </g>
+              );
+            }
+
+            // Default rail lines (KTR+2, KTR+1, Pivot 01, Price Line, KTR-1, KTR-2)
+            return (
+              <g key={lvl.id} opacity={lvl.emphasis ? 0.96 : 0.75}>
+                <line
+                  x1={computed.leftPad}
+                  x2={computed.width - computed.rightPad}
+                  y1={lvl.y}
+                  y2={lvl.y}
+                  stroke={lvl.color}
+                  strokeWidth={lvl.strokeWidth}
+                  strokeDasharray={lvl.dashed}
+                />
+                {/* Left tag */}
                 <rect
                   x={4}
-                  y={lvl.badgeY - 7}
+                  y={lvl.badgeY - 8}
                   width={60}
-                  height={14}
+                  height={16}
                   rx={2}
                   fill={lvl.badgeBg}
                 />
                 <text
                   x={34}
-                  y={lvl.badgeY + 3}
+                  y={lvl.badgeY + 3.5}
                   textAnchor="middle"
                   fill={lvl.badgeText}
-                  fontSize="8.2"
+                  fontSize="9"
                   fontWeight="700"
                   fontFamily="JetBrains Mono, monospace"
                 >
                   {lvl.label}
                 </text>
-              </g>
-              {/* Right price badge */}
-              <g>
+                {/* Right price badge */}
                 <rect
                   x={computed.width - computed.rightPad + 2}
-                  y={lvl.badgeY - 7}
-                  width={80}
-                  height={14}
+                  y={lvl.badgeY - 8}
+                  width={82}
+                  height={16}
                   rx={2}
                   fill={lvl.badgeBg}
                 />
                 <text
-                  x={computed.width - computed.rightPad + 42}
-                  y={lvl.badgeY + 3}
+                  x={computed.width - computed.rightPad + 43}
+                  y={lvl.badgeY + 3.5}
                   textAnchor="middle"
                   fill={lvl.badgeText}
-                  fontSize="8.4"
+                  fontSize="9.5"
                   fontWeight="700"
                   fontFamily="JetBrains Mono, monospace"
                 >
-                  {fmt(lvl.price, symbol)}
+                  {fmtShort(lvl.price, symbol)}
                 </text>
               </g>
-            </g>
-          ))}
+            );
+          })}
 
           {/* Curved green 30MA line */}
           {showMa30 && (
@@ -600,77 +814,15 @@ export function FiveRuleTradingChart({
               d={computed.ma30Path}
               fill="none"
               stroke="#22c55e"
-              strokeWidth={activeKey === 'ccry' ? 2.2 : 1.55}
-              opacity={activeKey === 'ccry' ? 0.96 : 0.78}
+              strokeWidth={activeKey === 'ccry' ? 2.1 : 1.35}
+              opacity={activeKey === 'ccry' ? 0.95 : 0.65}
             />
           )}
-
-          {/* Dynamic Annotation Arrow: "Sell Below OP, Buy Above OP" */}
-          {(() => {
-            const opLine = computed.levels.find((l) => l.id === 'op');
-            if (!opLine) return null;
-            const textX = computed.leftPad + computed.plotW * 0.56;
-            const textY = Math.min(
-              computed.priceTop + 56,
-              Math.max(computed.priceTop + 26, opLine.y + 38)
-            );
-            const arrowEndX = computed.leftPad + computed.plotW * 0.34;
-            const arrowEndY = opLine.y + (computed.isBelowOp ? 8 : -8);
-            return (
-              <g opacity={activeKey === 'op' ? 0.98 : 0.76}>
-                <defs>
-                  <marker
-                    id={`op-arrow-${uid}`}
-                    markerWidth="8"
-                    markerHeight="8"
-                    refX="6"
-                    refY="3"
-                    orient="auto"
-                  >
-                    <path d="M0,0 L0,6 L6,3 z" fill="#f8fafc" />
-                  </marker>
-                </defs>
-                <line
-                  x1={textX - 8}
-                  y1={textY - 4}
-                  x2={arrowEndX}
-                  y2={arrowEndY}
-                  stroke="#f8fafc"
-                  strokeWidth={1.35}
-                  markerEnd={`url(#op-arrow-${uid})`}
-                />
-                <text
-                  x={textX}
-                  y={textY}
-                  fill="#f8fafc"
-                  fontSize={compact ? '10.5' : '12.5'}
-                  fontWeight="600"
-                  fontFamily="DM Sans, sans-serif"
-                >
-                  Sell Below OP, Buy Above OP
-                </text>
-              </g>
-            );
-          })()}
-
-          {/* Subtle JayZee branding watermark */}
-          <text
-            x={computed.leftPad + computed.plotW * 0.5}
-            y={computed.priceTop + computed.priceHeight * 0.52}
-            textAnchor="middle"
-            fill="rgba(251,191,36,0.055)"
-            fontSize={compact ? '28' : '40'}
-            fontWeight="800"
-            fontFamily="Plus Jakarta Sans, sans-serif"
-            letterSpacing="6"
-          >
-            JAYZEE SIGNAL AI
-          </text>
 
           {/* Yellow / Red Momentum Candlesticks + Cyan / Peach Diamond Swing Markers */}
           {visibleBars.map((b, i) => {
             const x = computed.xForIdx(i);
-            const bodyW = Math.max(2.6, Math.min(12, computed.step * 0.64));
+            const bodyW = Math.max(2.6, Math.min(10.5, computed.step * 0.64));
             const yH = computed.yForPrice(b.high);
             const yL = computed.yForPrice(b.low);
             const yO = computed.yForPrice(b.open);
@@ -686,16 +838,7 @@ export function FiveRuleTradingChart({
 
             return (
               <g key={b.time}>
-                {hoveredIdx === i && (
-                  <rect
-                    x={x - computed.step / 2}
-                    y={computed.priceTop}
-                    width={computed.step}
-                    height={computed.height - computed.priceTop - 20}
-                    fill="rgba(255,255,255,0.04)"
-                  />
-                )}
-                <line x1={x} x2={x} y1={yH} y2={yL} stroke={color} strokeWidth={1.2} />
+                <line x1={x} x2={x} y1={yH} y2={yL} stroke={color} strokeWidth={1.3} />
                 <rect
                   x={x - bodyW / 2}
                   y={top}
@@ -703,24 +846,48 @@ export function FiveRuleTradingChart({
                   height={bodyH}
                   rx={0.5}
                   fill={color}
-                  opacity={activeKey === 'ccry' || hoveredIdx === i ? 1 : 0.92}
+                  opacity={activeKey === 'ccry' || hoveredIdx === i ? 1 : 0.94}
                 />
                 {showDiamond && b.diamondMarker && (
                   <polygon
                     points={
                       b.diamondMarker === 'BULL'
-                        ? `${x},${yL + 4} ${x + 4},${yL + 8} ${x},${yL + 12} ${x - 4},${yL + 8}`
-                        : `${x},${yH - 12} ${x + 4},${yH - 8} ${x},${yH - 4} ${x - 4},${yH - 8}`
+                        ? `${x},${yL + 4} ${x + 3.8},${yL + 7.8} ${x},${yL + 11.6} ${x - 3.8},${yL + 7.8}`
+                        : `${x},${yH - 11.6} ${x + 3.8},${yH - 7.8} ${x},${yH - 4} ${x - 3.8},${yH - 7.8}`
                     }
                     fill={b.diamondMarker === 'BULL' ? '#67e8f9' : '#fdba74'}
-                    opacity={activeKey === 'diamond' ? 1 : 0.88}
+                    opacity={activeKey === 'diamond' ? 1 : 0.85}
                   />
                 )}
               </g>
             );
           })}
 
-          {/* Horizontal crosshair line & floating price badge */}
+          {/* Bottom-left live Next Candle Countdown inside price pane */}
+          <text
+            x={computed.leftPad + 6}
+            y={computed.priceTop + computed.priceHeight - 10}
+            fill="#e2e8f0"
+            fontSize={compact ? '10.5' : '11.5'}
+            fontWeight="500"
+            fontFamily="JetBrains Mono, monospace"
+          >
+            Next candle {countdownText}
+          </text>
+
+          {/* Crisp Vertical Dotted Crosshair + Horizontal Dotted Crosshair */}
+          {hoveredIdx !== null && (
+            <line
+              x1={computed.xForIdx(hoveredIdx)}
+              x2={computed.xForIdx(hoveredIdx)}
+              y1={computed.priceTop}
+              y2={computed.height - 22}
+              stroke="rgba(226,232,240,0.45)"
+              strokeWidth={1}
+              strokeDasharray="3 3"
+              pointerEvents="none"
+            />
+          )}
           {cursorY !== null && (
             <g pointerEvents="none">
               <line
@@ -728,77 +895,86 @@ export function FiveRuleTradingChart({
                 x2={computed.width - computed.rightPad}
                 y1={cursorY}
                 y2={cursorY}
-                stroke="rgba(248,250,252,0.35)"
+                stroke="rgba(226,232,240,0.38)"
                 strokeWidth={0.9}
                 strokeDasharray="3 3"
               />
               <rect
                 x={computed.width - computed.rightPad + 2}
-                y={cursorY - 7}
-                width={80}
-                height={14}
+                y={cursorY - 8}
+                width={82}
+                height={16}
                 rx={2}
                 fill="#1e293b"
-                stroke="#64748b"
+                stroke="#94a3b8"
                 strokeWidth={0.7}
               />
               <text
-                x={computed.width - computed.rightPad + 42}
-                y={cursorY + 3}
+                x={computed.width - computed.rightPad + 43}
+                y={cursorY + 3.5}
                 textAnchor="middle"
                 fill="#f8fafc"
-                fontSize="8.4"
+                fontSize="9.2"
                 fontWeight="600"
                 fontFamily="JetBrains Mono, monospace"
               >
-                {fmt(computed.priceForY(cursorY), symbol)}
+                {fmtShort(computed.priceForY(cursorY), symbol)}
               </text>
             </g>
           )}
 
-          {/* Optional Sub-Panes: Rule 04 Boys Buying Flow + Bullishness */}
+          {/* Sub-Pane 2: Dynamic BOYS SELLING / BOYS BUYING Flow Histogram */}
           {showSubPanes && (
             <>
               <line
-                x1={computed.leftPad}
+                x1={0}
                 x2={computed.width - computed.rightPad}
                 y1={computed.ksiTop - 6}
                 y2={computed.ksiTop - 6}
-                stroke="rgba(255,255,255,0.22)"
+                stroke="rgba(148,163,184,0.22)"
                 strokeWidth={1}
               />
               <text
-                x={computed.leftPad + 4}
-                y={computed.ksiTop + 8}
-                fill={activeKey === 'ksi' ? '#4ade80' : '#facc15'}
-                fontSize="9.5"
+                x={10}
+                y={computed.ksiTop + 10}
+                fill={isSellingNow ? '#facc15' : '#4ade80'}
+                fontSize="10.5"
                 fontWeight="700"
                 fontFamily="JetBrains Mono, monospace"
               >
-                BOYS BUYING (KSI FLOW)
+                {flowTitle}
               </text>
-              {[3, 2, 1, 0].map((val) => {
+              {[4, 2, 0].map((val) => {
                 const y =
                   computed.ksiTop +
                   computed.ksiHeight -
-                  (val / 4) * (computed.ksiHeight - 14);
+                  (val / 4) * (computed.ksiHeight - 16);
                 return (
-                  <text
-                    key={`ks-${val}`}
-                    x={computed.width - computed.rightPad + 6}
-                    y={y + 3}
-                    fill="#64748b"
-                    fontSize="8.5"
-                    fontFamily="JetBrains Mono, monospace"
-                  >
-                    {val.toFixed(2)}
-                  </text>
+                  <g key={`ks-${val}`}>
+                    <line
+                      x1={computed.leftPad}
+                      x2={computed.width - computed.rightPad}
+                      y1={y}
+                      y2={y}
+                      stroke="rgba(148,163,184,0.08)"
+                      strokeWidth={1}
+                    />
+                    <text
+                      x={computed.width - computed.rightPad + 8}
+                      y={y + 3.5}
+                      fill="#cbd5e1"
+                      fontSize="9.5"
+                      fontFamily="JetBrains Mono, monospace"
+                    >
+                      {val.toFixed(2)}
+                    </text>
+                  </g>
                 );
               })}
               {visibleBars.map((b, i) => {
                 const x = computed.xForIdx(i);
                 const barW = Math.max(2.2, Math.min(11, computed.step * 0.78));
-                const h = (b.ksiMagnitude / 4) * (computed.ksiHeight - 14);
+                const h = (b.ksiMagnitude / 4) * (computed.ksiHeight - 16);
                 const y = computed.ksiTop + computed.ksiHeight - h;
                 return (
                   <rect
@@ -808,50 +984,60 @@ export function FiveRuleTradingChart({
                     width={barW}
                     height={Math.max(2, h)}
                     fill={b.ksiBias === 'GREEN' ? '#16a34a' : '#dc2626'}
-                    opacity={activeKey === 'ksi' || hoveredIdx === i ? 1 : 0.86}
+                    opacity={activeKey === 'ksi' || hoveredIdx === i ? 1 : 0.92}
                   />
                 );
               })}
 
+              {/* Sub-Pane 3: Dynamic BEARISHNESS / BULLISHNESS Oscillator */}
               <line
-                x1={computed.leftPad}
+                x1={0}
                 x2={computed.width - computed.rightPad}
                 y1={computed.bullTop - 4}
                 y2={computed.bullTop - 4}
-                stroke="rgba(255,255,255,0.22)"
+                stroke="rgba(148,163,184,0.22)"
                 strokeWidth={1}
               />
               <text
-                x={computed.leftPad + 4}
-                y={computed.bullTop + 10}
-                fill={activeKey === 'ksi' ? '#60a5fa' : '#facc15'}
-                fontSize="9.5"
+                x={10}
+                y={computed.bullTop + 12}
+                fill={isSellingNow ? '#facc15' : '#60a5fa'}
+                fontSize="10.5"
                 fontWeight="700"
                 fontFamily="JetBrains Mono, monospace"
               >
-                BULLISHNESS
+                {strengthTitle}
               </text>
-              {[-100, -200, -300, -400].map((val, idx) => {
-                const y =
-                  computed.bullTop + 14 + (idx / 3) * (computed.bullHeight - 20);
+              {[-200, -400].map((val) => {
+                const ratio = (Math.abs(val) - 100) / 300;
+                const y = computed.bullTop + 18 + ratio * (computed.bullHeight - 26);
                 return (
-                  <text
-                    key={`bs-${val}`}
-                    x={computed.width - computed.rightPad + 6}
-                    y={y + 3}
-                    fill="#64748b"
-                    fontSize="8.5"
-                    fontFamily="JetBrains Mono, monospace"
-                  >
-                    {val.toFixed(0)}
-                  </text>
+                  <g key={`bs-${val}`}>
+                    <line
+                      x1={computed.leftPad}
+                      x2={computed.width - computed.rightPad}
+                      y1={y}
+                      y2={y}
+                      stroke="rgba(148,163,184,0.08)"
+                      strokeWidth={1}
+                    />
+                    <text
+                      x={computed.width - computed.rightPad + 8}
+                      y={y + 3.5}
+                      fill="#cbd5e1"
+                      fontSize="9.5"
+                      fontFamily="JetBrains Mono, monospace"
+                    >
+                      {val.toFixed(2)}
+                    </text>
+                  </g>
                 );
               })}
               {visibleBars.map((b, i) => {
                 const x = computed.xForIdx(i);
                 const barW = Math.max(2.2, Math.min(11, computed.step * 0.78));
                 const h = (Math.abs(b.bullishness) / 100) * (computed.bullHeight - 18);
-                const topY = computed.bullTop + 12;
+                const topY = computed.bullTop + 10;
                 return (
                   <g key={`bull-${b.time}`}>
                     <rect
@@ -860,14 +1046,14 @@ export function FiveRuleTradingChart({
                       width={barW}
                       height={Math.max(4, h)}
                       fill="#3b82f6"
-                      opacity={activeKey === 'ksi' || hoveredIdx === i ? 0.96 : 0.85}
+                      opacity={activeKey === 'ksi' || hoveredIdx === i ? 1 : 0.9}
                     />
                     {b.bullishnessColor !== 'BLUE' && (
                       <rect
                         x={x - barW / 2}
-                        y={topY + Math.max(4, h) - 5.5}
+                        y={topY + Math.max(4, h) - 6}
                         width={barW}
-                        height={5.5}
+                        height={6}
                         fill={b.bullishnessColor === 'LIME' ? '#a3e635' : '#f97316'}
                       />
                     )}
@@ -877,7 +1063,7 @@ export function FiveRuleTradingChart({
             </>
           )}
 
-          {/* Time axis labels */}
+          {/* Bottom Date + Time Axis Labels */}
           {visibleBars.map((b, i) => {
             if (i % labelStep !== 0 && i !== visibleBars.length - 1) return null;
             return (
@@ -886,11 +1072,11 @@ export function FiveRuleTradingChart({
                 x={computed.xForIdx(i)}
                 y={computed.height - 6}
                 textAnchor="middle"
-                fill="#64748b"
-                fontSize="8.8"
+                fill="#cbd5e1"
+                fontSize="9"
                 fontFamily="JetBrains Mono, monospace"
               >
-                {b.label}
+                {formatAxisTime(b.time, timeframe)}
               </text>
             );
           })}

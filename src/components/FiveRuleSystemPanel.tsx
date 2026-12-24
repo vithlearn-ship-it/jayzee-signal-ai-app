@@ -111,10 +111,16 @@ export function FiveRuleSystemPanel({
   const effectiveSpot =
     liveTicker && liveTicker.price > 0 ? liveTicker.price : spotPrice;
   const isBelowOp = effectiveSpot < report.op.price;
-  const ktr1 = isBelowOp ? report.op.ktrLevels.down1 : report.op.ktrLevels.up1;
-  const ktr2 = isBelowOp ? report.op.ktrLevels.down2 : report.op.ktrLevels.up2;
-  const ktr3 = isBelowOp ? report.op.ktrLevels.down3 : report.op.ktrLevels.up3;
-  const pivot02 = isBelowOp ? report.mlp.prevDayHigh : report.mlp.prevDayLow;
+  const isSelling = report.ksi.bias === 'RED';
+  const ktrUp2 = report.op.ktrLevels.up2;
+  const ktrUp1 = report.op.ktrLevels.up1;
+  const ktrDn1 = report.op.ktrLevels.down1;
+  const ktrDn2 = report.op.ktrLevels.down2;
+  const pivot01 = report.diamond.activeLine;
+  const kcbLevel =
+    isSelling || isBelowOp
+      ? report.diamond.supportLine
+      : report.diamond.resistanceLine;
   const neutralCount = Math.max(0, 5 - report.bullCount - report.bearCount);
   const resolvedSource = liveTicker?.source ?? sourceLabel;
 
@@ -242,6 +248,7 @@ export function FiveRuleSystemPanel({
             <FiveRuleTradingChart
               report={report}
               symbol={symbol}
+              timeframe={timeframe}
               liveTicker={liveTicker}
               activeKey={activeRule.key}
               compact
@@ -249,10 +256,10 @@ export function FiveRuleSystemPanel({
 
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 font-mono text-[10.5px] tabular-nums">
               {[
+                { label: 'Pivot 01', val: fmt(pivot01, symbol), cls: 'text-pink-400' },
                 { label: 'OP Anchor', val: fmt(report.op.price, symbol), cls: 'text-white' },
                 { label: 'MLP Mid', val: fmt(report.mlp.price, symbol), cls: 'text-amber-400' },
-                { label: 'KTR-1 / KTR-2', val: `${fmt(ktr1, symbol)} / ${fmt(ktr2, symbol)}`, cls: 'text-emerald-400' },
-                { label: 'Diamond Line', val: fmt(report.diamond.activeLine, symbol), cls: 'text-cyan-400' },
+                { label: 'KCB Level', val: fmt(kcbLevel, symbol), cls: 'text-sky-300' },
               ].map((item) => (
                 <div key={item.label} className="rounded-lg border border-white/[0.07] bg-[#0B0E14] px-3 py-2">
                   <div className="font-sans text-[10px] text-slate-400">{item.label}</div>
@@ -339,20 +346,22 @@ export function FiveRuleSystemPanel({
               <FiveRuleTradingChart
                 report={report}
                 symbol={symbol}
+                timeframe={timeframe}
                 liveTicker={liveTicker}
                 activeKey={activeRule.key}
               />
 
-              {/* 7-Column Numeric Key Levels Readout Strip */}
-              <div className="grid grid-cols-2 sm:grid-cols-4 xl:grid-cols-7 gap-2 font-mono text-[11px] tabular-nums">
+              {/* 8-Column Numeric Key Levels Readout Strip */}
+              <div className="grid grid-cols-2 sm:grid-cols-4 xl:grid-cols-8 gap-2 font-mono text-[11px] tabular-nums">
                 {[
-                  { label: 'OP Anchor', val: fmt(report.op.price, symbol), cls: 'text-white' },
-                  { label: 'MLP Mid', val: fmt(report.mlp.price, symbol), cls: 'text-amber-400' },
-                  { label: 'Pivot 02', val: fmt(pivot02, symbol), cls: 'text-pink-400' },
-                  { label: '30MA', val: fmt(report.ccry.ma30, symbol), cls: 'text-emerald-400' },
-                  { label: 'KTR-1', val: fmt(ktr1, symbol), cls: 'text-green-400' },
-                  { label: 'KTR-2', val: fmt(ktr2, symbol), cls: 'text-yellow-300' },
-                  { label: 'KTR-3', val: fmt(ktr3, symbol), cls: 'text-orange-400' },
+                  { label: 'KTR+2', val: fmt(ktrUp2, symbol), cls: 'text-yellow-300' },
+                  { label: 'KTR+1', val: fmt(ktrUp1, symbol), cls: 'text-green-400' },
+                  { label: 'Pivot 01', val: fmt(pivot01, symbol), cls: 'text-pink-400' },
+                  { label: 'OP', val: fmt(report.op.price, symbol), cls: 'text-white' },
+                  { label: 'MLP', val: fmt(report.mlp.price, symbol), cls: 'text-amber-300' },
+                  { label: 'KCB', val: fmt(kcbLevel, symbol), cls: 'text-sky-300' },
+                  { label: 'KTR-1', val: fmt(ktrDn1, symbol), cls: 'text-green-400' },
+                  { label: 'KTR-2', val: fmt(ktrDn2, symbol), cls: 'text-yellow-300' },
                 ].map((item) => (
                   <div
                     key={item.label}
