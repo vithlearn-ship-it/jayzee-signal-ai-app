@@ -219,4 +219,29 @@ test('5-rule institutional system computes OP, 10-MA candle colors, MLP, KSI flo
   assert.equal(report.verdict, 'BUY_BIG');
   assert.ok(report.bars.length > 20);
   assert.ok(report.diamond.activeLine > 0);
+  assert.equal(report.diamond.filters?.length, 6);
+  assert.ok((report.diamond.invalidation ?? 0) > 0);
+});
+
+test('diamond anti-fakeout guard blocks repainting on last 2 bars and flags bull-trap liquidity sweeps', async () => {
+  const { buildFiveRuleSystem } = await import('../src/lib/five-rule-system.ts');
+  const candles = makeTrendingCandles(60, 3580, 0.8);
+  const lastIdx = candles.length - 1;
+  const priorHigh = Math.max(...candles.slice(-48, -2).map((c) => c.high));
+
+  // Inject a classic bull-trap wick sweep above prior resistance that closes back below
+  candles[lastIdx] = {
+    ...candles[lastIdx],
+    open: priorHigh - 1.5,
+    high: priorHigh + 8.0,
+    low: priorHigh - 4.0,
+    close: priorHigh - 2.0,
+    volume: 400,
+  };
+
+  const report = buildFiveRuleSystem(candles, 'XAUUSD', candles[lastIdx].close, 5);
+  assert.equal(report.bars[report.bars.length - 1].diamondMarker, null, 'Forming candle must never repaint Diamond');
+  assert.equal(report.bars[report.bars.length - 2].diamondMarker, null, 'Unconfirmed right-side candle must never repaint Diamond');
+  assert.ok(report.diamond.trapWarning?.toLowerCase().includes('bull-trap'), `Expected bull-trap warning, got ${report.diamond.trapWarning}`);
+  assert.equal(report.verdict, 'WAIT', 'Bull-trap liquidity sweep must suppress BUY_BIG');
 });

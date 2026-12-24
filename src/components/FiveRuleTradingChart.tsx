@@ -95,6 +95,7 @@ export function FiveRuleTradingChart({
   const [showMa30, setShowMa30] = useState(true);
   const [showDiamond, setShowDiamond] = useState(true);
   const [showSubPanes, setShowSubPanes] = useState(true);
+  const [showRejected, setShowRejected] = useState(false);
   const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
   const [cursorY, setCursorY] = useState<number | null>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
@@ -484,6 +485,7 @@ export function FiveRuleTradingChart({
             { label: 'KTR±', active: showKtr, toggle: () => setShowKtr((v) => !v), cls: 'text-emerald-300 border-emerald-500/35 bg-emerald-500/10' },
             { label: '30MA', active: showMa30, toggle: () => setShowMa30((v) => !v), cls: 'text-green-300 border-green-500/35 bg-green-500/10' },
             { label: 'KCB/Pivot', active: showDiamond, toggle: () => setShowDiamond((v) => !v), cls: 'text-sky-300 border-sky-500/35 bg-sky-500/10' },
+            { label: 'Blocked Fakes', active: showRejected, toggle: () => setShowRejected((v) => !v), cls: 'text-rose-300 border-rose-500/35 bg-rose-500/10' },
             { label: 'Flow/Osc', active: showSubPanes, toggle: () => setShowSubPanes((v) => !v), cls: 'text-amber-300 border-amber-500/35 bg-amber-500/10' },
           ].map((btn) => (
             <button
@@ -541,9 +543,23 @@ export function FiveRuleTradingChart({
             </span>
           </div>
           <span className="text-slate-400 text-[10px]">
-            {hoveredBar.bullMaCount}/10 MAs · {flowTitle}{' '}
-            {hoveredBar.ksiValue >= 0 ? '+' : ''}
-            {hoveredBar.ksiValue.toFixed(0)}
+            {hoveredBar.diamondReason ? (
+              <span
+                className={
+                  hoveredBar.diamondMarker
+                    ? 'text-cyan-300 font-semibold'
+                    : 'text-rose-300/90'
+                }
+              >
+                ◆ {hoveredBar.diamondReason}
+              </span>
+            ) : (
+              <>
+                {hoveredBar.bullMaCount}/10 MAs · {flowTitle}{' '}
+                {hoveredBar.ksiValue >= 0 ? '+' : ''}
+                {hoveredBar.ksiValue.toFixed(0)}
+              </>
+            )}
           </span>
         </div>
       )}
@@ -852,12 +868,34 @@ export function FiveRuleTradingChart({
                   <polygon
                     points={
                       b.diamondMarker === 'BULL'
-                        ? `${x},${yL + 4} ${x + 3.8},${yL + 7.8} ${x},${yL + 11.6} ${x - 3.8},${yL + 7.8}`
-                        : `${x},${yH - 11.6} ${x + 3.8},${yH - 7.8} ${x},${yH - 4} ${x - 3.8},${yH - 7.8}`
+                        ? `${x},${yL + 4} ${x + 4.4},${yL + 8.4} ${x},${yL + 12.8} ${x - 4.4},${yL + 8.4}`
+                        : `${x},${yH - 12.8} ${x + 4.4},${yH - 8.4} ${x},${yH - 4} ${x - 4.4},${yH - 8.4}`
                     }
                     fill={b.diamondMarker === 'BULL' ? '#67e8f9' : '#fdba74'}
-                    opacity={activeKey === 'diamond' ? 1 : 0.85}
+                    stroke="#090b0e"
+                    strokeWidth={0.9}
+                    opacity={activeKey === 'diamond' ? 1 : 0.94}
                   />
+                )}
+                {showRejected && b.diamondRejected && (
+                  <g opacity={0.62}>
+                    <line
+                      x1={x - 2.6}
+                      x2={x + 2.6}
+                      y1={(b.diamondRejected === 'BULL' ? yL + 8 : yH - 8) - 2.6}
+                      y2={(b.diamondRejected === 'BULL' ? yL + 8 : yH - 8) + 2.6}
+                      stroke="#fb7185"
+                      strokeWidth={1.1}
+                    />
+                    <line
+                      x1={x - 2.6}
+                      x2={x + 2.6}
+                      y1={(b.diamondRejected === 'BULL' ? yL + 8 : yH - 8) + 2.6}
+                      y2={(b.diamondRejected === 'BULL' ? yL + 8 : yH - 8) - 2.6}
+                      stroke="#fb7185"
+                      strokeWidth={1.1}
+                    />
+                  </g>
                 )}
               </g>
             );

@@ -1,10 +1,13 @@
 import {
+  AlertTriangle,
   ArrowDownRight,
   ArrowUpRight,
+  CheckCircle2,
   Diamond,
   Layers,
   Maximize2,
   Minus,
+  XCircle,
 } from 'lucide-react';
 import { useState } from 'react';
 import type {
@@ -213,6 +216,18 @@ export function FiveRuleSystemPanel({
           </div>
         </div>
 
+        {/* Active Trap / Divergence / Chop Guard Banner */}
+        {report.warnings && report.warnings.length > 0 && (
+          <div className="flex items-start gap-2.5 rounded-lg border border-amber-400/30 bg-amber-500/[0.06] px-3.5 py-2.5 text-xs text-amber-200">
+            <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5 text-amber-400" />
+            <div className="space-y-0.5">
+              {report.warnings.map((w, idx) => (
+                <div key={idx}>{w}</div>
+              ))}
+            </div>
+          </div>
+        )}
+
         {/* Layout: Horizontal 5-rule bar in compact/split mode, vertical rail + chart otherwise */}
         {compact ? (
           <div className="space-y-3">
@@ -332,10 +347,18 @@ export function FiveRuleSystemPanel({
                     {fmt(report.diamond.downsideTarget, symbol)}
                   </span>
                 </div>
+                {report.diamond.invalidation !== undefined && (
+                  <div className="flex justify-between">
+                    <span className="text-slate-400">Invalidation (SL)</span>
+                    <span className="text-amber-300 font-semibold">
+                      {fmt(report.diamond.invalidation, symbol)}
+                    </span>
+                  </div>
+                )}
                 <div className="flex justify-between">
-                  <span className="text-slate-400">Bias Rule</span>
-                  <span className="text-white font-semibold">
-                    {isBelowOp ? 'SELL BELOW OP' : 'BUY ABOVE OP'}
+                  <span className="text-slate-400">Diamond Filter</span>
+                  <span className="text-cyan-300 font-semibold">
+                    {report.diamond.confirmedCount ?? 0}✓ / {report.diamond.filteredFakeCount ?? 0}×
                   </span>
                 </div>
               </div>
@@ -376,25 +399,54 @@ export function FiveRuleSystemPanel({
           </div>
         )}
 
-        {/* Active Rule Explanation Card */}
-        <div className="rounded-lg border border-white/[0.07] bg-[#0B0E14] p-4 space-y-1">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2 text-xs">
-              <span className="font-mono font-semibold text-amber-400">
-                RULE {activeRule.id}
-              </span>
-              <span className="text-slate-600">/</span>
-              <span className="font-display text-sm font-bold text-white">
-                {activeRule.title}
+        {/* Active Rule Explanation Card + 6-Point Diamond Anti-Fakeout Checklist */}
+        <div className="rounded-lg border border-white/[0.07] bg-[#0B0E14] p-4 space-y-3">
+          <div className="space-y-1">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2 text-xs">
+                <span className="font-mono font-semibold text-amber-400">
+                  RULE {activeRule.id}
+                </span>
+                <span className="text-slate-600">/</span>
+                <span className="font-display text-sm font-bold text-white">
+                  {activeRule.title}
+                </span>
+              </div>
+              <span className={`font-mono text-xs font-semibold ${statusColor(activeRule.status)}`}>
+                {activeRule.signalLabel} · {activeRule.valueLabel}
               </span>
             </div>
-            <span className={`font-mono text-xs font-semibold ${statusColor(activeRule.status)}`}>
-              {activeRule.signalLabel} · {activeRule.valueLabel}
-            </span>
+            <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
+              {activeRule.description}
+            </p>
           </div>
-          <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
-            {activeRule.description}
-          </p>
+
+          {activeRule.key === 'diamond' && report.diamond.filters && report.diamond.filters.length > 0 && (
+            <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3 border-t border-white/[0.06] pt-3">
+              {report.diamond.filters.map((f) => (
+                <div
+                  key={f.label}
+                  className={`rounded-md border px-3 py-2 text-[11px] ${
+                    f.passed
+                      ? 'border-emerald-500/25 bg-emerald-500/[0.05]'
+                      : 'border-rose-500/25 bg-rose-500/[0.05]'
+                  }`}
+                >
+                  <div className="flex items-center gap-1.5 font-semibold text-white">
+                    {f.passed ? (
+                      <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400 shrink-0" />
+                    ) : (
+                      <XCircle className="h-3.5 w-3.5 text-rose-400 shrink-0" />
+                    )}
+                    <span>{f.label}</span>
+                  </div>
+                  <p className="mt-1 text-[10.5px] text-slate-400 leading-snug">
+                    {f.detail}
+                  </p>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       </div>
     </section>

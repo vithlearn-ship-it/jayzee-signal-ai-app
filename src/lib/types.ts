@@ -489,6 +489,9 @@ export interface FiveRuleChartBar {
   bullishness: number; // -100 to 0-ish strength oscillator like bottom pane
   bullishnessColor: 'BLUE' | 'LIME' | 'AMBER';
   diamondMarker: 'BULL' | 'BEAR' | null;
+  diamondRejected?: 'BULL' | 'BEAR' | null;
+  diamondScore?: number;
+  diamondReason?: string;
   rangePulse: boolean;
 }
 
@@ -555,7 +558,19 @@ export interface FiveRuleSystemReport {
     position: 'ABOVE' | 'BELOW' | 'INSIDE';
     upsideTarget: number;
     downsideTarget: number;
+    invalidation?: number;
+    confirmedCount?: number;
+    filteredFakeCount?: number;
+    qualityScore?: number;
+    qualityLabel?: 'VERIFIED' | 'MODERATE' | 'FAKEOUT_RISK';
+    trapWarning?: string | null;
+    filters?: Array<{
+      label: string;
+      passed: boolean;
+      detail: string;
+    }>;
   };
+  warnings?: string[];
   rules: FiveRuleItem[];
   bars: FiveRuleChartBar[];
   updatedAt: number;
