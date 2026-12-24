@@ -7,6 +7,14 @@ import {
   Rows2,
 } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  getSavedUiLang,
+  localizeArchetype,
+  localizeRiskLabel,
+  localizeVerdict,
+  saveUiLang,
+  type UiLang,
+} from '../lib/five-rule-i18n.ts';
 import type {
   FiveRuleVerdict,
   MarketSnapshotResponse,
@@ -51,6 +59,7 @@ export function OPTerminalPage({
   const [viewMode, setViewMode] = useState<
     'dual_stack' | 'dual_split' | 'XAUUSD' | 'BTCUSD'
   >('dual_stack');
+  const [lang, setLang] = useState<UiLang>(() => getSavedUiLang());
   const [autoRefresh, setAutoRefresh] = useState(true);
   const [snapshots, setSnapshots] = useState<
     Partial<Record<SymbolPair, MarketSnapshotResponse>>
@@ -59,6 +68,11 @@ export function OPTerminalPage({
   const [error, setError] = useState<string | null>(null);
   const [lastSync, setLastSync] = useState<number | null>(null);
   const fetchingRef = useRef(false);
+
+  const toggleLang = (next: UiLang) => {
+    setLang(next);
+    saveUiLang(next);
+  };
 
   const loadBoth = useCallback(async () => {
     if (fetchingRef.current) return;
@@ -124,10 +138,14 @@ export function OPTerminalPage({
             )}
           </div>
           <h1 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-white">
-            5-Rule Live Trading Chart Terminal
+            {lang === 'km'
+              ? 'ប្រព័ន្ធជួញដូរ 5 Rules (តម្លៃពិត)'
+              : '5-Rule Live Trading Chart Terminal'}
           </h1>
           <p className="text-xs sm:text-sm text-slate-400">
-            One unified real-price system combining OP, 10-MA Momentum Candles, MLP/Pivot 02, KSI Flow &amp; Bullishness, and Diamond Lines using your live XAUUSD &amp; BTCUSD API feeds.
+            {lang === 'km'
+              ? 'រួមបញ្ចូល OP, 10-MA, MLP, KSI, Diamond, K Trend, Zone Lock និង Playbook នៅលើក្រាហ្វផ្សារផ្ទាល់ XAUUSD & BTCUSD។'
+              : 'One unified real-price system combining OP, 10-MA Momentum Candles, MLP/Pivot 02, KSI Flow, Diamond Lines, K Trend, Zone Lock, and Playbook for XAUUSD & BTCUSD.'}
           </p>
         </div>
 
@@ -199,6 +217,32 @@ export function OPTerminalPage({
               }`}
             >
               BTC
+            </button>
+          </div>
+
+          {/* Language Switcher: Khmer / English */}
+          <div className="flex items-center gap-0.5 rounded-lg border border-white/[0.08] bg-white/[0.04] p-1">
+            <button
+              type="button"
+              onClick={() => toggleLang('km')}
+              className={`rounded-md px-2.5 py-1 text-xs font-semibold transition-colors cursor-pointer ${
+                lang === 'km'
+                  ? 'bg-amber-400 text-neutral-950'
+                  : 'text-slate-400 hover:text-white'
+              }`}
+            >
+              ខ្មែរ
+            </button>
+            <button
+              type="button"
+              onClick={() => toggleLang('en')}
+              className={`rounded-md px-2.5 py-1 text-xs font-semibold transition-colors cursor-pointer ${
+                lang === 'en'
+                  ? 'bg-amber-400 text-neutral-950'
+                  : 'text-slate-400 hover:text-white'
+              }`}
+            >
+              EN
             </button>
           </div>
 
@@ -287,67 +331,73 @@ export function OPTerminalPage({
                 </div>
               </div>
 
-              <div className="text-right font-mono tabular-nums">
+              <div className="text-right font-mono tabular-nums space-y-0.5">
                 <div className={`inline-flex items-center gap-1 font-display text-sm font-bold ${v.cls}`}>
                   <Icon className="h-4 w-4" />
-                  {v.label}
+                  {localizeVerdict(report?.verdict, lang)}
                 </div>
                 <div className="text-[11px] text-slate-400">
                   {report
-                    ? `${report.alignedCount}/5 Rules · ${report.confidence}%`
+                    ? `${report.alignedCount}/5 · ${report.confidence}%${
+                        report.synergy
+                          ? ` · ${localizeRiskLabel(
+                              report.synergy.riskMultiplier,
+                              report.synergy.riskLabel,
+                              lang
+                            )}`
+                          : ''
+                      }`
                     : loading
                     ? 'Loading API...'
                     : 'Waiting for feed'}
                 </div>
-                {report?.kTrend && (
-                  <div
-                    className={`mt-0.5 text-[10px] font-semibold ${
-                      report.kTrend.score >= 22
-                        ? 'text-emerald-400'
-                        : report.kTrend.score <= -22
-                        ? 'text-rose-400'
-                        : 'text-slate-300'
-                    }`}
-                  >
-                    K Trend: {report.kTrend.regime.replace('_', ' ')} ({report.kTrend.score >= 0 ? '+' : ''}
-                    {report.kTrend.score})
-                  </div>
-                )}
-                {report?.zoneLock && (
-                  <div
-                    className={`mt-0.5 text-[10px] font-semibold ${
-                      report.zoneLock.status === 'LOCKED'
-                        ? 'text-emerald-400'
-                        : report.zoneLock.status === 'BROKEN_RECONFIRMING'
-                        ? 'text-amber-300'
-                        : 'text-sky-400'
-                    }`}
-                  >
-                    Zone:{' '}
-                    {report.zoneLock.activeZone
-                      ? `LOCKED ${report.zoneLock.activeZone.bias} R#${report.zoneLock.activeZone.revision}`
-                      : report.zoneLock.status === 'BROKEN_RECONFIRMING'
-                      ? 'BROKEN · RECHECK'
-                      : 'ANALYZING'}
-                  </div>
-                )}
-                {timeframe === 'M5' && report?.m5Guard && (
-                  <div
-                    className={`mt-0.5 text-[10px] font-semibold ${
-                      report.m5Guard.status === 'NOISE_LOCKOUT'
-                        ? 'text-rose-400'
-                        : report.m5Guard.status === 'ARMED_CLEAN'
-                        ? 'text-emerald-400'
-                        : 'text-amber-400'
-                    }`}
-                  >
-                    M5 Shield:{' '}
-                    {report.m5Guard.status === 'NOISE_LOCKOUT'
-                      ? 'LOCKOUT'
-                      : report.m5Guard.status === 'ARMED_CLEAN'
-                      ? 'ARMED'
-                      : 'SELECTIVE'}{' '}
-                    ({report.m5Guard.passedCount}/{report.m5Guard.totalChecks})
+                {report && (
+                  <div className="text-[10.5px] text-slate-300 font-sans truncate max-w-[280px]">
+                    {report.synergy
+                      ? localizeArchetype(
+                          report.synergy.archetype,
+                          report.synergy.archetypeLabel,
+                          lang
+                        )
+                      : ''}
+                    {report.kTrend ? (
+                      <>
+                        {' · '}
+                        <span
+                          className={`font-mono font-semibold ${
+                            report.kTrend.score >= 22
+                              ? 'text-emerald-400'
+                              : report.kTrend.score <= -22
+                              ? 'text-rose-400'
+                              : 'text-slate-300'
+                          }`}
+                        >
+                          KT {report.kTrend.score >= 0 ? `+${report.kTrend.score}` : report.kTrend.score}
+                        </span>
+                      </>
+                    ) : null}
+                    {report.zoneLock?.activeZone ? (
+                      <>
+                        {' · '}
+                        <span className="font-mono text-emerald-400">
+                          R#{report.zoneLock.activeZone.revision}
+                        </span>
+                      </>
+                    ) : null}
+                    {timeframe === 'M5' && report.m5Guard ? (
+                      <>
+                        {' · '}
+                        <span
+                          className={`font-mono ${
+                            report.m5Guard.status === 'NOISE_LOCKOUT'
+                              ? 'text-rose-400 font-bold'
+                              : 'text-amber-300'
+                          }`}
+                        >
+                          M5 {report.m5Guard.passedCount}/{report.m5Guard.totalChecks}
+                        </span>
+                      </>
+                    ) : null}
                   </div>
                 )}
               </div>
@@ -374,6 +424,7 @@ export function OPTerminalPage({
               liveTicker={liveTickers.XAUUSD ?? snapshots.XAUUSD.ticker}
               sourceLabel={snapshots.XAUUSD.ticker.source}
               compact={isSplit}
+              lang={lang}
             />
           ) : (
             <div className="flex h-[420px] items-center justify-center rounded-xl border border-white/[0.08] bg-[#11151B] text-xs text-slate-400 animate-pulse">
@@ -392,6 +443,7 @@ export function OPTerminalPage({
               liveTicker={liveTickers.BTCUSD ?? snapshots.BTCUSD.ticker}
               sourceLabel={snapshots.BTCUSD.ticker.source}
               compact={isSplit}
+              lang={lang}
             />
           ) : (
             <div className="flex h-[420px] items-center justify-center rounded-xl border border-white/[0.08] bg-[#11151B] text-xs text-slate-400 animate-pulse">

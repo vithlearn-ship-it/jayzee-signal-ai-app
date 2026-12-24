@@ -3,8 +3,10 @@ import {
   AlertTriangle,
   ArrowDownRight,
   ArrowUpRight,
+  Check,
   CheckCircle2,
   Clock,
+  Copy,
   Diamond,
   Layers,
   Lock,
@@ -18,6 +20,16 @@ import {
   XCircle,
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
+import {
+  getSavedUiLang,
+  localizeArchetype,
+  localizeRiskLabel,
+  localizeRuleTagline,
+  localizeRuleTitle,
+  localizeVerdict,
+  TAB_LABELS,
+  type UiLang,
+} from '../lib/five-rule-i18n.ts';
 import type {
   FiveRuleSystemReport,
   FiveRuleVerdict,
@@ -105,6 +117,7 @@ export function FiveRuleSystemPanel({
   liveTicker,
   sourceLabel,
   compact = false,
+  lang: propLang,
   onOpenTerminal,
 }: {
   report?: FiveRuleSystemReport;
@@ -114,13 +127,17 @@ export function FiveRuleSystemPanel({
   liveTicker?: TickerSnapshot | null;
   sourceLabel?: string;
   compact?: boolean;
+  lang?: UiLang;
   onOpenTerminal?: () => void;
 }) {
   const [selectedId, setSelectedId] = useState<'01' | '02' | '03' | '04' | '05'>('01');
   const [studyTab, setStudyTab] = useState<
     'synergy' | 'rule' | 'zone' | 'ktrend' | 'm5' | 'gates' | 'audit' | 'assistant'
   >(timeframe === 'M5' ? 'm5' : 'synergy');
+  const [localLang, setLocalLang] = useState<UiLang>(() => getSavedUiLang());
+  const [copiedPlan, setCopiedPlan] = useState(false);
   const drawerRef = useRef<HTMLDivElement | null>(null);
+  const lang: UiLang = propLang ?? localLang;
 
   useEffect(() => {
     setStudyTab((prev) =>
@@ -128,12 +145,16 @@ export function FiveRuleSystemPanel({
     );
   }, [timeframe]);
 
-  const openAssistant = () => {
-    setStudyTab('assistant');
+  const jumpToTab = (
+    tab: 'synergy' | 'rule' | 'zone' | 'ktrend' | 'm5' | 'gates' | 'audit' | 'assistant'
+  ) => {
+    setStudyTab(tab);
     window.setTimeout(() => {
       drawerRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
     }, 40);
   };
+
+  const openAssistant = () => jumpToTab('assistant');
 
   if (!report || report.rules.length === 0) return null;
 
@@ -157,6 +178,26 @@ export function FiveRuleSystemPanel({
       : report.diamond.resistanceLine;
   const neutralCount = Math.max(0, 5 - report.bullCount - report.bearCount);
   const resolvedSource = liveTicker?.source ?? sourceLabel;
+
+  const handleCopyPlan = async () => {
+    const tm = report.tradeMap;
+    const syn = report.synergy;
+    const lines = [
+      `JayZee 5-Rule Plan · ${symbol} ${timeframe} · $${fmt(effectiveSpot, symbol)}`,
+      `Verdict: ${localizeVerdict(report.verdict, lang)} (${report.alignedCount}/5 · ${report.confidence}%)`,
+      syn ? `Playbook: ${localizeArchetype(syn.archetype, syn.archetypeLabel, lang)} | Risk: ${localizeRiskLabel(syn.riskMultiplier, syn.riskLabel, lang)}` : '',
+      tm ? `Plan (${tm.bias}): Entry ${fmt(tm.entryZoneLow, symbol)}–${fmt(tm.entryZoneHigh, symbol)} | SL ${fmt(tm.stopLoss, symbol)} | TP1 ${fmt(tm.tp1, symbol)} | TP2 ${fmt(tm.tp2, symbol)} (R:R 1:${tm.rrToTp2})` : '',
+      `OP: ${fmt(report.op.price, symbol)} | MLP: ${fmt(report.mlp.price, symbol)} | Pivot 01: ${fmt(pivot01, symbol)}`,
+      report.zoneLock?.activeZone ? `Zone Lock: LOCKED ${report.zoneLock.activeZone.bias} R#${report.zoneLock.activeZone.revision} (${fmt(report.zoneLock.activeZone.zoneLow, symbol)}–${fmt(report.zoneLock.activeZone.zoneHigh, symbol)})` : '',
+    ].filter(Boolean);
+    try {
+      await navigator.clipboard.writeText(lines.join('\n'));
+      setCopiedPlan(true);
+      window.setTimeout(() => setCopiedPlan(false), 1600);
+    } catch {
+      // Clipboard blocked in restricted iframe
+    }
+  };
 
   return (
     <section
@@ -205,19 +246,19 @@ export function FiveRuleSystemPanel({
           <div className="flex flex-wrap items-center gap-4 shrink-0">
             <div className="text-left lg:text-right">
               <div className="text-[10px] uppercase tracking-wider text-slate-400">
-                Verdict
+                {lang === 'km' ? 'សញ្ញាសរុប' : 'Verdict'}
               </div>
               <div
-                className={`inline-flex items-center gap-1 font-display text-xl sm:text-2xl font-bold tracking-tight ${meta.accent}`}
+                className={`inline-flex items-center gap-1 font-display text-lg sm:text-xl font-bold tracking-tight ${meta.accent}`}
               >
                 <VerdictIcon className="h-5 w-5" />
-                {meta.label}
+                {localizeVerdict(report.verdict, lang)}
               </div>
             </div>
 
             <div className="border-l border-white/[0.1] pl-4 text-left lg:text-right font-mono tabular-nums">
               <div className="text-[10px] font-sans uppercase tracking-wider text-slate-400">
-                Rules Aligned
+                {lang === 'km' ? 'ក្បួនស្របគ្នា' : 'Rules Aligned'}
               </div>
               <div className="text-base sm:text-lg font-bold text-white">
                 {report.alignedCount}/5 · {report.confidence}%
@@ -235,13 +276,23 @@ export function FiveRuleSystemPanel({
               </div>
             </div>
 
+            {!propLang && (
+              <button
+                type="button"
+                onClick={() => setLocalLang((l) => (l === 'km' ? 'en' : 'km'))}
+                className="rounded-lg border border-white/[0.12] bg-white/[0.04] px-2.5 py-1.5 text-[11px] font-semibold text-slate-200 hover:bg-white/[0.09] transition-colors cursor-pointer whitespace-nowrap"
+              >
+                {lang === 'km' ? 'ខ្មែរ' : 'EN'}
+              </button>
+            )}
+
             <button
               type="button"
               onClick={openAssistant}
               className="inline-flex items-center gap-1.5 rounded-lg border border-amber-400/35 bg-amber-400/10 px-3 py-1.5 text-xs font-semibold text-amber-300 hover:bg-amber-400/20 transition-colors cursor-pointer whitespace-nowrap"
             >
               <Sparkles className="h-3.5 w-3.5" />
-              Ask AI
+              {lang === 'km' ? 'សួរ AI' : 'Ask AI'}
             </button>
 
             {onOpenTerminal && (
@@ -251,9 +302,148 @@ export function FiveRuleSystemPanel({
                 className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.14] bg-white/[0.04] px-3 py-1.5 text-xs font-semibold text-slate-200 hover:bg-white/[0.09] transition-colors cursor-pointer whitespace-nowrap"
               >
                 <Maximize2 className="h-3.5 w-3.5" />
-                Full Terminal
+                {lang === 'km' ? 'ផ្ទាំងធំ' : 'Full Terminal'}
               </button>
             )}
+          </div>
+        </div>
+
+        {/* Instant At-a-Glance Decision Strip (Playbook · Risk · Trade Plan · Copy · Jump Gates) */}
+        <div className="flex flex-col gap-2.5 xl:flex-row xl:items-center xl:justify-between border-b border-white/[0.07] pb-3.5 text-[11px]">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2 min-w-0">
+            {report.synergy && (
+              <button
+                type="button"
+                onClick={() => jumpToTab('synergy')}
+                className="text-left group cursor-pointer"
+              >
+                <span className="text-slate-500 mr-1.5">
+                  {lang === 'km' ? 'ស្ថានភាព:' : 'Playbook:'}
+                </span>
+                <span className="font-semibold text-white group-hover:text-amber-300 transition-colors">
+                  {localizeArchetype(report.synergy.archetype, report.synergy.archetypeLabel, lang)}
+                </span>
+                <span className="mx-2 text-slate-700">|</span>
+                <span className="text-slate-500 mr-1.5">
+                  {lang === 'km' ? 'ទំហំ Risk:' : 'Risk:'}
+                </span>
+                <span
+                  className={`font-mono font-bold tabular-nums ${
+                    report.synergy.riskMultiplier === 1
+                      ? 'text-emerald-400'
+                      : report.synergy.riskMultiplier === 0.5
+                      ? 'text-amber-300'
+                      : report.synergy.riskMultiplier === 0.25
+                      ? 'text-orange-300'
+                      : 'text-rose-400'
+                  }`}
+                >
+                  {localizeRiskLabel(report.synergy.riskMultiplier, report.synergy.riskLabel, lang)}
+                </span>
+              </button>
+            )}
+
+            {report.tradeMap && (
+              <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 font-mono tabular-nums text-slate-300 xl:border-l xl:border-white/[0.08] xl:pl-4">
+                <span className="font-sans text-slate-500">
+                  {lang === 'km' ? 'គម្រោង:' : 'Plan:'}
+                </span>
+                <span
+                  className={`font-bold ${
+                    report.tradeMap.bias === 'LONG'
+                      ? 'text-emerald-400'
+                      : report.tradeMap.bias === 'SHORT'
+                      ? 'text-rose-400'
+                      : 'text-sky-400'
+                  }`}
+                >
+                  {report.tradeMap.bias}
+                </span>
+                <span className="text-slate-500">
+                  Entry <strong className="text-white">{fmt(report.tradeMap.entryZoneLow, symbol)}–{fmt(report.tradeMap.entryZoneHigh, symbol)}</strong>
+                </span>
+                <span className="text-slate-500">
+                  SL <strong className="text-rose-300">{fmt(report.tradeMap.stopLoss, symbol)}</strong>
+                </span>
+                <span className="text-slate-500">
+                  TP1 <strong className="text-emerald-300">{fmt(report.tradeMap.tp1, symbol)}</strong>
+                </span>
+                <span className="text-slate-500">
+                  TP2 <strong className="text-emerald-400">{fmt(report.tradeMap.tp2, symbol)}</strong>
+                </span>
+                <span className="text-amber-300 font-semibold">1:{report.tradeMap.rrToTp2}</span>
+              </div>
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 shrink-0 font-mono text-[10.5px]">
+            {report.kTrend && (
+              <button
+                type="button"
+                onClick={() => jumpToTab('ktrend')}
+                className={`hover:underline cursor-pointer ${
+                  report.kTrend.score >= 22
+                    ? 'text-emerald-400'
+                    : report.kTrend.score <= -22
+                    ? 'text-rose-400'
+                    : 'text-slate-300'
+                }`}
+              >
+                K-Trend {report.kTrend.score >= 0 ? `+${report.kTrend.score}` : report.kTrend.score}
+              </button>
+            )}
+            {report.zoneLock && (
+              <button
+                type="button"
+                onClick={() => jumpToTab('zone')}
+                className={`inline-flex items-center gap-1 hover:underline cursor-pointer ${
+                  report.zoneLock.status === 'LOCKED'
+                    ? 'text-emerald-400'
+                    : report.zoneLock.status === 'BROKEN_RECONFIRMING'
+                    ? 'text-amber-300'
+                    : 'text-sky-400'
+                }`}
+              >
+                <Lock className="h-2.5 w-2.5" />
+                {report.zoneLock.activeZone
+                  ? `R#${report.zoneLock.activeZone.revision}`
+                  : lang === 'km'
+                  ? 'កំពុងវិភាគ'
+                  : 'Analyzing'}
+              </button>
+            )}
+            {report.m5Guard && (
+              <button
+                type="button"
+                onClick={() => jumpToTab('m5')}
+                className={`hover:underline cursor-pointer ${
+                  report.m5Guard.status === 'NOISE_LOCKOUT'
+                    ? 'text-rose-400 font-bold'
+                    : report.m5Guard.status === 'ARMED_CLEAN'
+                    ? 'text-emerald-400'
+                    : 'text-amber-400'
+                }`}
+              >
+                M5 {report.m5Guard.passedCount}/{report.m5Guard.totalChecks}
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => void handleCopyPlan()}
+              className="inline-flex items-center gap-1 rounded-md border border-white/[0.12] bg-white/[0.04] px-2.5 py-1 font-sans text-[11px] font-semibold text-slate-200 hover:bg-white/[0.09] transition-colors cursor-pointer"
+            >
+              {copiedPlan ? (
+                <>
+                  <Check className="h-3 w-3 text-emerald-400" />
+                  {lang === 'km' ? 'បានចម្លង' : 'Copied'}
+                </>
+              ) : (
+                <>
+                  <Copy className="h-3 w-3" />
+                  {lang === 'km' ? 'ចម្លងគម្រោង' : 'Copy Plan'}
+                </>
+              )}
+            </button>
           </div>
         </div>
 
@@ -291,7 +481,7 @@ export function FiveRuleSystemPanel({
                       <span className={`h-1.5 w-1.5 rounded-full ${statusDotBg(rule.status)}`} />
                     </div>
                     <div className="mt-0.5 text-[11px] font-semibold text-white truncate">
-                      {rule.shortTitle}
+                      {localizeRuleTitle(rule.id, rule.shortTitle, lang)}
                     </div>
                     <div className={`text-[9.5px] font-mono truncate ${statusColor(rule.status)}`}>
                       {rule.signalLabel}
@@ -349,11 +539,11 @@ export function FiveRuleSystemPanel({
                             {rule.id}
                           </span>
                           <span className="text-[13px] font-semibold text-white truncate">
-                            {rule.title}
+                            {localizeRuleTitle(rule.id, rule.title, lang)}
                           </span>
                         </div>
                         <p className="mt-1 pl-6 text-[11px] text-slate-400 leading-snug">
-                          {rule.tagline}
+                          {localizeRuleTagline(rule.id, rule.tagline, lang)}
                         </p>
                       </div>
                       <span
@@ -423,27 +613,69 @@ export function FiveRuleSystemPanel({
                 activeKey={activeRule.key}
               />
 
-              {/* 8-Column Numeric Key Levels Readout Strip */}
-              <div className="grid grid-cols-2 sm:grid-cols-4 xl:grid-cols-8 gap-2 font-mono text-[11px] tabular-nums">
-                {[
-                  { label: 'KTR+2', val: fmt(ktrUp2, symbol), cls: 'text-yellow-300' },
-                  { label: 'KTR+1', val: fmt(ktrUp1, symbol), cls: 'text-green-400' },
-                  { label: 'Pivot 01', val: fmt(pivot01, symbol), cls: 'text-pink-400' },
-                  { label: 'OP', val: fmt(report.op.price, symbol), cls: 'text-white' },
-                  { label: 'MLP', val: fmt(report.mlp.price, symbol), cls: 'text-amber-300' },
-                  { label: 'KCB', val: fmt(kcbLevel, symbol), cls: 'text-sky-300' },
-                  { label: 'KTR-1', val: fmt(ktrDn1, symbol), cls: 'text-green-400' },
-                  { label: 'KTR-2', val: fmt(ktrDn2, symbol), cls: 'text-yellow-300' },
-                ].map((item) => (
-                  <div
-                    key={item.label}
-                    className="rounded-lg border border-white/[0.07] bg-[#0B0E14] px-3 py-2"
-                  >
-                    <div className="font-sans text-[10px] text-slate-400">{item.label}</div>
-                    <div className={`mt-0.5 font-bold ${item.cls}`}>{item.val}</div>
+              {/* 8-Column Numeric Key Levels Readout Strip with Live % Distance & Nearest S/R Highlight */}
+              {(() => {
+                const levels = [
+                  { label: 'KTR+2', raw: ktrUp2, cls: 'text-yellow-300' },
+                  { label: 'KTR+1', raw: ktrUp1, cls: 'text-green-400' },
+                  { label: 'Pivot 01', raw: pivot01, cls: 'text-pink-400' },
+                  { label: 'OP', raw: report.op.price, cls: 'text-white' },
+                  { label: 'MLP', raw: report.mlp.price, cls: 'text-amber-300' },
+                  { label: 'KCB', raw: kcbLevel, cls: 'text-sky-300' },
+                  { label: 'KTR-1', raw: ktrDn1, cls: 'text-green-400' },
+                  { label: 'KTR-2', raw: ktrDn2, cls: 'text-yellow-300' },
+                ];
+                const nearestAbove = levels
+                  .filter((l) => l.raw > effectiveSpot)
+                  .sort((a, b) => a.raw - b.raw)[0]?.label;
+                const nearestBelow = levels
+                  .filter((l) => l.raw <= effectiveSpot)
+                  .sort((a, b) => b.raw - a.raw)[0]?.label;
+                return (
+                  <div className="grid grid-cols-2 sm:grid-cols-4 xl:grid-cols-8 gap-2 font-mono text-[11px] tabular-nums">
+                    {levels.map((item) => {
+                      const pct =
+                        effectiveSpot > 0
+                          ? ((item.raw - effectiveSpot) / effectiveSpot) * 100
+                          : 0;
+                      const isRes = item.label === nearestAbove;
+                      const isSup = item.label === nearestBelow;
+                      return (
+                        <div
+                          key={item.label}
+                          className={`rounded-lg border px-3 py-2 transition-colors ${
+                            isRes
+                              ? 'border-rose-400/35 bg-rose-500/[0.04]'
+                              : isSup
+                              ? 'border-emerald-400/35 bg-emerald-500/[0.04]'
+                              : 'border-white/[0.07] bg-[#0B0E14]'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-1 font-sans text-[10px]">
+                            <span className="text-slate-400">{item.label}</span>
+                            {isRes ? (
+                              <span className="text-[9px] font-semibold text-rose-300">R1</span>
+                            ) : isSup ? (
+                              <span className="text-[9px] font-semibold text-emerald-300">S1</span>
+                            ) : null}
+                          </div>
+                          <div className={`mt-0.5 font-bold ${item.cls}`}>
+                            {fmt(item.raw, symbol)}
+                          </div>
+                          <div
+                            className={`text-[9.5px] ${
+                              pct >= 0 ? 'text-emerald-400/80' : 'text-rose-400/80'
+                            }`}
+                          >
+                            {pct >= 0 ? '↑ +' : '↓ '}
+                            {pct.toFixed(2)}%
+                          </div>
+                        </div>
+                      );
+                    })}
                   </div>
-                ))}
-              </div>
+                );
+              })()}
             </div>
           </div>
         )}
@@ -454,93 +686,50 @@ export function FiveRuleSystemPanel({
           className="rounded-lg border border-white/[0.08] bg-[#0B0E14] overflow-hidden"
         >
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.06] bg-[#090B0E] px-3 py-2">
-            <div className="flex flex-wrap items-center gap-1">
-              {[
-                { id: 'synergy' as const, label: 'Synergy & Playbook' },
-                { id: 'ktrend' as const, label: 'K Trend' },
-                { id: 'zone' as const, label: 'Zone Lock' },
-                { id: 'rule' as const, label: 'Rule Deep Study' },
-                { id: 'm5' as const, label: timeframe === 'M5' ? 'M5 Shield (Active)' : 'M5 Shield' },
-                { id: 'gates' as const, label: 'HTF · Session · News' },
-                { id: 'audit' as const, label: 'Diamond Audit' },
-                { id: 'assistant' as const, label: 'AI Assistant' },
-              ].map((t) => (
-                <button
-                  key={t.id}
-                  type="button"
-                  onClick={() => setStudyTab(t.id)}
-                  className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1 text-[11px] font-semibold transition-colors cursor-pointer ${
-                    studyTab === t.id
-                      ? t.id === 'm5' && report.m5Guard?.status === 'NOISE_LOCKOUT'
-                        ? 'bg-rose-500 text-white'
-                        : 'bg-amber-400 text-neutral-950'
-                      : t.id === 'assistant'
-                      ? 'text-amber-300 hover:text-amber-200 hover:bg-amber-400/[0.08]'
-                      : 'text-slate-400 hover:text-white hover:bg-white/[0.04]'
-                  }`}
-                >
-                  {t.id === 'assistant' && <Sparkles className="h-3 w-3" />}
-                  {t.id === 'synergy' && <Layers className="h-3 w-3" />}
-                  {t.id === 'zone' && <Lock className="h-3 w-3" />}
-                  {t.id === 'ktrend' && <Activity className="h-3 w-3" />}
-                  {t.label}
-                </button>
-              ))}
+            <div className="flex items-center gap-1 overflow-x-auto max-w-full pb-0.5 sm:pb-0">
+              {(
+                [
+                  'synergy',
+                  'ktrend',
+                  'zone',
+                  'rule',
+                  'm5',
+                  'gates',
+                  'audit',
+                  'assistant',
+                ] as const
+              ).map((id) => {
+                const label =
+                  id === 'm5' && timeframe === 'M5'
+                    ? `${TAB_LABELS[id][lang]} *`
+                    : TAB_LABELS[id][lang];
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    onClick={() => setStudyTab(id)}
+                    className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-[11px] font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                      studyTab === id
+                        ? id === 'm5' && report.m5Guard?.status === 'NOISE_LOCKOUT'
+                          ? 'bg-rose-500 text-white'
+                          : 'bg-amber-400 text-neutral-950'
+                        : id === 'assistant'
+                        ? 'text-amber-300 hover:text-amber-200 hover:bg-amber-400/[0.08]'
+                        : 'text-slate-400 hover:text-white hover:bg-white/[0.04]'
+                    }`}
+                  >
+                    {id === 'assistant' && <Sparkles className="h-3 w-3" />}
+                    {id === 'synergy' && <Layers className="h-3 w-3" />}
+                    {id === 'zone' && <Lock className="h-3 w-3" />}
+                    {id === 'ktrend' && <Activity className="h-3 w-3" />}
+                    {label}
+                  </button>
+                );
+              })}
             </div>
 
             {/* Compact Live Gate Status Strip (zero-pill unboxed readouts) */}
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-[10px]">
-              {report.kTrend && (
-                <span
-                  className={
-                    report.kTrend.score >= 22
-                      ? 'text-emerald-400 font-bold'
-                      : report.kTrend.score <= -22
-                      ? 'text-rose-400 font-bold'
-                      : 'text-slate-300'
-                  }
-                >
-                  K-TREND: {report.kTrend.regime.replace('_', ' ')} ({report.kTrend.score >= 0 ? '+' : ''}
-                  {report.kTrend.score})
-                </span>
-              )}
-              {report.zoneLock && (
-                <span
-                  className={
-                    report.zoneLock.status === 'LOCKED'
-                      ? 'text-emerald-400 font-bold'
-                      : report.zoneLock.status === 'BROKEN_RECONFIRMING'
-                      ? 'text-amber-300 font-bold'
-                      : 'text-sky-400'
-                  }
-                >
-                  ZONE:{' '}
-                  {report.zoneLock.activeZone
-                    ? `LOCKED R#${report.zoneLock.activeZone.revision}`
-                    : report.zoneLock.status === 'BROKEN_RECONFIRMING'
-                    ? 'BROKEN · RECHECK'
-                    : 'ANALYZING'}
-                </span>
-              )}
-              {report.m5Guard && (
-                <span
-                  className={
-                    report.m5Guard.status === 'NOISE_LOCKOUT'
-                      ? 'text-rose-400 font-bold'
-                      : report.m5Guard.status === 'ARMED_CLEAN'
-                      ? 'text-emerald-400'
-                      : 'text-amber-400'
-                  }
-                >
-                  M5:{' '}
-                  {report.m5Guard.status === 'NOISE_LOCKOUT'
-                    ? 'LOCKOUT'
-                    : report.m5Guard.status === 'ARMED_CLEAN'
-                    ? 'ARMED'
-                    : 'SELECTIVE'}{' '}
-                  ({report.m5Guard.passedCount}/{report.m5Guard.totalChecks})
-                </span>
-              )}
               {report.htfGate && (
                 <span
                   className={
