@@ -632,4 +632,84 @@ test('chart entry signals never repaint rightmost forming candle, emit valid rea
   assert.ok(blockedRes.readiness.scorePct <= 28);
 });
 
+test('Diamond scanner extracts BULL Diamond & BEAR Yellow Diamond setups and filters accurately', async () => {
+  const { buildFiveRuleSystem } = await import('../src/lib/five-rule-system.ts');
+  const { extractDiamondSetup, filterDiamondSetups } = await import('../src/lib/diamond-scanner.ts');
+
+  const upCandles = makeTrendingCandles(160, 3500, 2.2);
+  const upReport = buildFiveRuleSystem(upCandles, 'XAUUSD', upCandles[upCandles.length - 1].close, 25, 'H1');
+  const downCandles = makeTrendingCandles(160, 95000, -140);
+  const downReport = buildFiveRuleSystem(downCandles, 'BTCUSD', downCandles[downCandles.length - 1].close, -25, 'M15');
+
+  const itemA = extractDiamondSetup({
+    report: upReport,
+    symbol: 'XAUUSD',
+    timeframe: 'H1',
+    spotPrice: upCandles[upCandles.length - 1].close,
+    change24hPct: 1.2,
+  });
+  const itemB = extractDiamondSetup({
+    report: downReport,
+    symbol: 'BTCUSD',
+    timeframe: 'M15',
+    spotPrice: downCandles[downCandles.length - 1].close,
+    change24hPct: -2.4,
+  });
+
+  assert.equal(itemA.id, 'XAUUSD_H1');
+  assert.equal(itemB.id, 'BTCUSD_M15');
+  assert.equal(itemA.tallyTotal, 12);
+  assert.equal(itemB.tallyTotal, 12);
+
+  // Symbol & timeframe filter checks
+  const onlyXau = filterDiamondSetups([itemA, itemB], {
+    type: 'ALL',
+    symbol: 'XAUUSD',
+    timeframes: [],
+    alignedOnly: false,
+    freshOnly: false,
+    sortBy: 'fresh',
+  });
+  assert.equal(onlyXau.length, 1);
+  assert.equal(onlyXau[0].symbol, 'XAUUSD');
+
+  const onlyM15 = filterDiamondSetups([itemA, itemB], {
+    type: 'ALL',
+    symbol: 'ALL',
+    timeframes: ['M15'],
+    alignedOnly: false,
+    freshOnly: false,
+    sortBy: 'score',
+  });
+  assert.equal(onlyM15.length, 1);
+  assert.equal(onlyM15[0].timeframe, 'M15');
+
+  // Force a clear synthetic BULL item and BEAR item to test type + alignedOnly filters deterministically
+  const bullMock = { ...itemA, latestDiamond: 'BULL' as const, alignedWithTrend: true, barsAgo: 3, diamondScore: 90 };
+  const bearMock = { ...itemB, latestDiamond: 'BEAR' as const, alignedWithTrend: false, barsAgo: 12, diamondScore: 75 };
+  const onlyBull = filterDiamondSetups([bullMock, bearMock], {
+    type: 'BULL',
+    symbol: 'ALL',
+    timeframes: [],
+    alignedOnly: true,
+    freshOnly: true,
+    maxFreshBars: 8,
+    sortBy: 'fresh',
+  });
+  assert.equal(onlyBull.length, 1);
+  assert.equal(onlyBull[0].latestDiamond, 'BULL');
+
+  const onlyBear = filterDiamondSetups([bullMock, bearMock], {
+    type: 'BEAR',
+    symbol: 'ALL',
+    timeframes: [],
+    alignedOnly: false,
+    freshOnly: false,
+    sortBy: 'agreement',
+  });
+  assert.equal(onlyBear.length, 1);
+  assert.equal(onlyBear[0].latestDiamond, 'BEAR');
+});
+
+
 

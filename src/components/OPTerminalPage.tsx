@@ -23,6 +23,7 @@ import type {
   TickerSnapshot,
   Timeframe,
 } from '../lib/types.ts';
+import { DiamondScannerWidget } from './DiamondScannerWidget.tsx';
 import { FiveRuleSystemPanel } from './FiveRuleSystemPanel.tsx';
 
 const TIMEFRAMES: Timeframe[] = ['M5', 'M15', 'H1', 'H4', 'D1'];
@@ -69,6 +70,18 @@ export function OPTerminalPage({
   const [error, setError] = useState<string | null>(null);
   const [lastSync, setLastSync] = useState<number | null>(null);
   const fetchingRef = useRef(false);
+  const chartsRef = useRef<HTMLDivElement | null>(null);
+
+  const handleSelectScannerSetup = useCallback(
+    (sym: SymbolPair, tf: Timeframe) => {
+      setTimeframe(tf);
+      setViewMode(sym);
+      window.requestAnimationFrame(() => {
+        chartsRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      });
+    },
+    []
+  );
 
   const toggleLang = (next: UiLang) => {
     setLang(next);
@@ -433,6 +446,15 @@ export function OPTerminalPage({
         })}
       </div>
 
+      {/* Multi-Timeframe Diamond & Yellow Diamond Scanner */}
+      <DiamondScannerWidget
+        liveTickers={liveTickers}
+        activeTimeframe={timeframe}
+        activeSymbol={viewMode === 'XAUUSD' || viewMode === 'BTCUSD' ? viewMode : 'ALL'}
+        lang={lang}
+        onSelectSetup={handleSelectScannerSetup}
+      />
+
       {error && (
         <div className="rounded-lg border border-rose-500/30 bg-rose-500/10 px-4 py-3 text-xs text-rose-200">
           {error}
@@ -440,7 +462,7 @@ export function OPTerminalPage({
       )}
 
       {/* Unified 5-Rule Real-Price Trading Charts */}
-      <div className={isSplit ? 'grid gap-6 xl:grid-cols-2 items-start' : 'space-y-6'}>
+      <div ref={chartsRef} className={isSplit ? 'grid gap-6 xl:grid-cols-2 items-start' : 'space-y-6'}>
         {showXAU && (
           snapshots.XAUUSD?.fiveRuleSystem ? (
             <FiveRuleSystemPanel

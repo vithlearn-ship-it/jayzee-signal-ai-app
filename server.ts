@@ -22,6 +22,7 @@ import {
   FiveRuleAskRequestSchema,
   runFiveRuleAssistant,
 } from './src/server/five-rule-assistant.ts';
+import { runDiamondScanner } from './src/server/diamond-scanner.ts';
 import { answerFiveRuleQuant } from './src/server/five-rule-quant-qa.ts';
 import { getLLMConfigStatus, runLLMAutoAnalysis } from './src/server/llm.ts';
 import {
@@ -124,6 +125,22 @@ async function bootstrap() {
       log('error', 'api_market_failed', { error: err instanceof Error ? err.message : String(err) });
       res.status(502).json({
         error: err instanceof Error ? err.message : 'Upstream market data unavailable.',
+      });
+    }
+  });
+
+  // Real-time multi-timeframe Diamond (BULL) & Yellow Diamond (BEAR) scanner
+  app.get('/api/scanner/diamonds', async (req, res) => {
+    try {
+      const force = req.query.force === '1' || req.query.force === 'true';
+      const scan = await runDiamondScanner({ force });
+      res.json(scan);
+    } catch (err) {
+      log('error', 'api_diamond_scanner_failed', {
+        error: err instanceof Error ? err.message : String(err),
+      });
+      res.status(502).json({
+        error: err instanceof Error ? err.message : 'Diamond scanner unavailable.',
       });
     }
   });
