@@ -574,3 +574,62 @@ test('12-tool signal counter sums cleanly, reacts to live spot overrides, and en
   assert.equal(blackoutTally.tools.find((t) => t.id === 'macro')?.value, 'BLACKOUT');
 });
 
+test('chart entry signals never repaint rightmost forming candle, emit valid readiness checklist, and block entries on blackout', async () => {
+  const { buildFiveRuleSystem } = await import('../src/lib/five-rule-system.ts');
+  const { buildChartEntrySignals } = await import('../src/lib/entry-signals.ts');
+
+  const candles = makeTrendingCandles(160, 3500, 2.2);
+  const prevTop = Math.max(...candles.slice(-48, -2).map((c) => c.high));
+  const tLast = candles[candles.length - 1].time;
+  candles[candles.length - 2] = {
+    time: tLast - 3600 * 1000,
+    open: prevTop - 1.5,
+    high: prevTop + 2.5,
+    low: prevTop - 2.0,
+    close: prevTop + 2.0,
+    volume: 180,
+  };
+  candles[candles.length - 1] = {
+    time: tLast,
+    open: prevTop + 2.0,
+    high: prevTop + 6.0,
+    low: prevTop + 1.5,
+    close: prevTop + 5.5,
+    volume: 210,
+  };
+  const spot = candles[candles.length - 1].close;
+  const report = buildFiveRuleSystem(candles, 'XAUUSD', spot, 25, 'M15', {
+    score: 20,
+    highImpactActive: false,
+    noTradeWindow: false,
+  });
+
+  const res = buildChartEntrySignals(report, 'XAUUSD', 'M15', spot);
+  assert.equal(res.readiness.checklist.length, 5);
+  assert.ok(res.readiness.scorePct >= 0 && res.readiness.scorePct <= 100);
+  // Rightmost forming candle must never carry an entry/prep marker
+  const lastIdx = report.bars.length - 1;
+  assert.equal(
+    res.markers.some((m) => m.barIndex === lastIdx),
+    false,
+    'Forming bar must never repaint Entry or Prep marker'
+  );
+  // Strong uptrend should produce bullish readiness (READY_BUY or TRIGGERED_BUY)
+  assert.ok(
+    res.readiness.stage === 'READY_BUY' || res.readiness.stage === 'TRIGGERED_BUY',
+    `Expected bullish readiness stage, got ${res.readiness.stage}`
+  );
+
+  // News blackout must force NO_TRADE stage and cap readiness score
+  const blackoutReport = buildFiveRuleSystem(candles, 'XAUUSD', spot, 25, 'M15', {
+    score: -25,
+    highImpactActive: true,
+    noTradeWindow: true,
+    noTradeReason: 'CPI release blackout',
+  });
+  const blockedRes = buildChartEntrySignals(blackoutReport, 'XAUUSD', 'M15', spot);
+  assert.equal(blockedRes.readiness.stage, 'NO_TRADE');
+  assert.ok(blockedRes.readiness.scorePct <= 28);
+});
+
+

@@ -1,4 +1,6 @@
-import { useEffect, useMemo, useState } from 'react';
+import { Bell, BellOff } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { buildChartEntrySignals, type ChartEntryMarker } from '../lib/entry-signals.ts';
 import { computeSignalToolTally } from '../lib/signal-counter.ts';
 import type {
   FiveRuleChartBar,
@@ -83,6 +85,7 @@ export function FiveRuleTradingChart({
   liveTicker,
   activeKey,
   compact = false,
+  lang = 'km',
 }: {
   report: FiveRuleSystemReport;
   symbol: SymbolPair;
@@ -90,16 +93,21 @@ export function FiveRuleTradingChart({
   liveTicker?: TickerSnapshot | null;
   activeKey: ActiveRuleKey;
   compact?: boolean;
+  lang?: 'km' | 'en';
 }) {
   const [barWindow, setBarWindow] = useState<number>(compact ? 36 : 48);
   const [showKtr, setShowKtr] = useState(true);
   const [showMa30, setShowMa30] = useState(true);
   const [showDiamond, setShowDiamond] = useState(true);
+  const [showEntrySignals, setShowEntrySignals] = useState(true);
+  const [showPrepStrip, setShowPrepStrip] = useState(true);
+  const [alertSoundOn, setAlertSoundOn] = useState(false);
   const [showSubPanes, setShowSubPanes] = useState(true);
   const [showRejected, setShowRejected] = useState(false);
   const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
   const [cursorY, setCursorY] = useState<number | null>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
+  const prevStageRef = useRef<string | null>(null);
 
   // Live UTC candle countdown ticker
   useEffect(() => {
@@ -122,6 +130,53 @@ export function FiveRuleTradingChart({
     () => computeSignalToolTally(report, livePrice),
     [report, livePrice]
   );
+
+  const entrySignals = useMemo(
+    () => buildChartEntrySignals(report, symbol, timeframe, livePrice),
+    [report, symbol, timeframe, livePrice]
+  );
+
+  const markerByTime = useMemo(() => {
+    const map = new Map<number, ChartEntryMarker>();
+    for (const m of entrySignals.markers) {
+      map.set(m.time, m);
+    }
+    return map;
+  }, [entrySignals.markers]);
+
+  // Subtle Web Audio chime ONLY when alert toggle is enabled AND stage transitions into READY/TRIGGERED
+  useEffect(() => {
+    const stage = entrySignals.readiness.stage;
+    const prev = prevStageRef.current;
+    prevStageRef.current = stage;
+    if (!alertSoundOn || !prev || prev === stage) return;
+    if (
+      stage !== 'READY_BUY' &&
+      stage !== 'READY_SELL' &&
+      stage !== 'TRIGGERED_BUY' &&
+      stage !== 'TRIGGERED_SELL'
+    ) {
+      return;
+    }
+    try {
+      const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      if (!AudioCtx) return;
+      const ctx = new AudioCtx();
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      const isTrigger = stage.startsWith('TRIGGERED');
+      osc.frequency.value = stage.endsWith('BUY') ? (isTrigger ? 740 : 587) : (isTrigger ? 440 : 523);
+      gain.gain.setValueAtTime(0.06, ctx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + (isTrigger ? 0.32 : 0.2));
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start();
+      osc.stop(ctx.currentTime + (isTrigger ? 0.34 : 0.22));
+    } catch {
+      // Ignore autoplay errors gracefully
+    }
+  }, [entrySignals.readiness.stage, alertSoundOn]);
 
   // Apply real-time SSE spot price onto the forming rightmost candle
   const visibleBars = useMemo(() => {
@@ -198,6 +253,9 @@ export function FiveRuleTradingChart({
     }
     if (showKtr) {
       allPrices.push(ktrUp2, ktrUp1, ktrDn1, ktrDn2);
+    }
+    if (showEntrySignals && !report.zoneLock?.activeZone && entrySignals.readiness.entryLow !== null && entrySignals.readiness.entryHigh !== null) {
+      allPrices.push(entrySignals.readiness.entryLow, entrySignals.readiness.entryHigh);
     }
 
     const rawMin = Math.min(...allPrices);
@@ -421,10 +479,13 @@ export function FiveRuleTradingChart({
     showKtr,
     showMa30,
     showDiamond,
+    showEntrySignals,
     showSubPanes,
     isSellingNow,
     symbol,
     tally,
+    entrySignals.readiness.entryLow,
+    entrySignals.readiness.entryHigh,
   ]);
 
   const hoveredBar: FiveRuleChartBar | null =
@@ -507,6 +568,8 @@ export function FiveRuleTradingChart({
 
         <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-mono">
           {[
+            { label: 'Entry', active: showEntrySignals, toggle: () => setShowEntrySignals((v) => !v), cls: 'text-emerald-200 border-emerald-400/45 bg-emerald-500/15' },
+            { label: 'Prep', active: showPrepStrip, toggle: () => setShowPrepStrip((v) => !v), cls: 'text-amber-200 border-amber-400/45 bg-amber-500/15' },
             { label: 'KTR±', active: showKtr, toggle: () => setShowKtr((v) => !v), cls: 'text-emerald-300 border-emerald-500/35 bg-emerald-500/10' },
             { label: '30MA', active: showMa30, toggle: () => setShowMa30((v) => !v), cls: 'text-green-300 border-green-500/35 bg-green-500/10' },
             { label: 'KCB/Pivot', active: showDiamond, toggle: () => setShowDiamond((v) => !v), cls: 'text-sky-300 border-sky-500/35 bg-sky-500/10' },
@@ -526,6 +589,18 @@ export function FiveRuleTradingChart({
               {btn.label}
             </button>
           ))}
+          <button
+            type="button"
+            onClick={() => setAlertSoundOn((v) => !v)}
+            title={lang === 'km' ? 'បើក/បិទ សំឡេងរំលឹកពេលត្រៀម Entry' : 'Toggle subtle chime on new Prep/Entry signal'}
+            className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 font-semibold transition-colors cursor-pointer ${
+              alertSoundOn
+                ? 'border-cyan-400/45 bg-cyan-500/15 text-cyan-200'
+                : 'border-white/[0.08] bg-white/[0.02] text-slate-500 hover:text-slate-300'
+            }`}
+          >
+            {alertSoundOn ? <Bell className="h-3 w-3" /> : <BellOff className="h-3 w-3" />}
+          </button>
         </div>
       </div>
 
@@ -577,26 +652,108 @@ export function FiveRuleTradingChart({
             </span>
           </div>
           <span className="text-slate-400 text-[10px]">
-            {hoveredBar.diamondReason ? (
-              <span
-                className={
-                  hoveredBar.diamondMarker
+            {(() => {
+              const barMarker = markerByTime.get(hoveredBar.time);
+              if (barMarker && showEntrySignals) {
+                const mCls =
+                  barMarker.type === 'ENTRY_BUY'
+                    ? 'text-emerald-300 font-semibold'
+                    : barMarker.type === 'ENTRY_SELL'
+                    ? 'text-rose-300 font-semibold'
+                    : barMarker.type === 'TP_BUY' || barMarker.type === 'TP_SELL'
                     ? 'text-cyan-300 font-semibold'
-                    : 'text-rose-300/90'
-                }
-              >
-                ◆ {hoveredBar.diamondReason}
-              </span>
-            ) : (
-              <>
-                {hoveredBar.bullMaCount}/10 MAs · {flowTitle}{' '}
-                {hoveredBar.ksiValue >= 0 ? '+' : ''}
-                {hoveredBar.ksiValue.toFixed(0)}
-              </>
-            )}
+                    : 'text-amber-300 font-semibold';
+                return (
+                  <span className={mCls}>
+                    {lang === 'km' ? barMarker.reasonKm : barMarker.reason}
+                  </span>
+                );
+              }
+              if (hoveredBar.diamondReason) {
+                return (
+                  <span
+                    className={
+                      hoveredBar.diamondMarker
+                        ? 'text-cyan-300 font-semibold'
+                        : 'text-rose-300/90'
+                    }
+                  >
+                    ◆ {hoveredBar.diamondReason}
+                  </span>
+                );
+              }
+              return (
+                <>
+                  {hoveredBar.bullMaCount}/10 MAs · {flowTitle}{' '}
+                  {hoveredBar.ksiValue >= 0 ? '+' : ''}
+                  {hoveredBar.ksiValue.toFixed(0)}
+                </>
+              );
+            })()}
           </span>
         </div>
       )}
+
+      {/* Live Trade Readiness Strip (Get Ready / Prep Radar right above chart) */}
+      {showPrepStrip && (() => {
+        const rd = entrySignals.readiness;
+        const stageCls =
+          rd.stage === 'TRIGGERED_BUY'
+            ? 'bg-emerald-500/20 text-emerald-300 border-emerald-400/45'
+            : rd.stage === 'TRIGGERED_SELL'
+            ? 'bg-rose-500/20 text-rose-300 border-rose-400/45'
+            : rd.stage === 'READY_BUY'
+            ? 'bg-amber-500/15 text-emerald-300 border-amber-400/40'
+            : rd.stage === 'READY_SELL'
+            ? 'bg-amber-500/15 text-rose-300 border-amber-400/40'
+            : rd.stage === 'NO_TRADE'
+            ? 'bg-rose-500/15 text-rose-300 border-rose-500/40'
+            : 'bg-white/[0.04] text-slate-300 border-white/[0.1]';
+        return (
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.06] bg-[#0B0F19] px-3.5 py-1.5 text-[10.5px] font-mono tabular-nums">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className={`inline-flex items-center gap-1.5 rounded border px-2 py-0.5 font-sans font-bold tracking-wide text-[10px] ${stageCls}`}>
+                <span className={`h-1.5 w-1.5 rounded-full ${
+                  rd.stage === 'TRIGGERED_BUY'
+                    ? 'bg-emerald-400 animate-pulse'
+                    : rd.stage === 'TRIGGERED_SELL'
+                    ? 'bg-rose-400 animate-pulse'
+                    : rd.stage === 'READY_BUY' || rd.stage === 'READY_SELL'
+                    ? 'bg-amber-400'
+                    : rd.stage === 'NO_TRADE'
+                    ? 'bg-rose-500'
+                    : 'bg-slate-400'
+                }`} />
+                {lang === 'km' ? rd.stageLabelKm : rd.stageLabel}
+              </span>
+              <span className="text-slate-300 font-semibold">
+                {rd.scorePct}%
+              </span>
+              <div className="flex items-center gap-1" title="5-Point Entry Checklist">
+                {rd.checklist.map((item) => (
+                  <span
+                    key={item.id}
+                    title={`${lang === 'km' ? item.labelKm : item.label}: ${item.value}`}
+                    className={`h-2 w-2 rounded-sm ${
+                      item.status === 'PASS'
+                        ? 'bg-emerald-400'
+                        : item.status === 'PREP'
+                        ? 'bg-amber-400'
+                        : 'bg-slate-700'
+                    }`}
+                  />
+                ))}
+              </div>
+              <span className="text-slate-500 hidden sm:inline">
+                ({rd.passCount}/5)
+              </span>
+            </div>
+            <div className="text-slate-200 font-sans text-[10.5px] truncate max-w-full">
+              {lang === 'km' ? rd.nextTriggerKm : rd.nextTrigger}
+            </div>
+          </div>
+        );
+      })()}
 
       {/* Multi-Pane Real-Price SVG Trading Chart */}
       <div className="p-1 sm:p-2 bg-[#0A0D18]">
@@ -779,27 +936,35 @@ export function FiveRuleTradingChart({
                 >
                   {`SL / BREAK ${fmtShort(z.invalidation, symbol)}`}
                 </text>
-                {/* Clear Corner Badge on Locked Band */}
-                <rect
-                  x={computed.leftPad + 6}
-                  y={Math.max(computed.priceTop + 3, yTop + 3)}
-                  width={compact ? 188 : 244}
-                  height={16}
-                  rx={3}
-                  fill="rgba(8,10,15,0.88)"
-                  stroke={edge}
-                  strokeWidth={0.9}
-                />
-                <text
-                  x={computed.leftPad + 12}
-                  y={Math.max(computed.priceTop + 14, yTop + 14)}
-                  fill={isLong ? '#6ee7b7' : '#fda4af'}
-                  fontSize="9.2"
-                  fontWeight="700"
-                  fontFamily="JetBrains Mono, monospace"
-                >
-                  {`LOCKED ${z.bias} [${grade} ${conv}%] · ${fmtShort(z.zoneLow, symbol)}–${fmtShort(z.zoneHigh, symbol)}`}
-                </text>
+                {/* Clear Corner Badge on Locked Band (dynamic width avoids clipping 5-digit BTC ranges) */}
+                {(() => {
+                  const badgeText = `LOCKED ${z.bias} [${grade} ${conv}%] · ${fmtShort(z.zoneLow, symbol)}–${fmtShort(z.zoneHigh, symbol)}`;
+                  const badgeW = Math.max(compact ? 198 : 254, badgeText.length * 5.8 + 16);
+                  return (
+                    <>
+                      <rect
+                        x={computed.leftPad + 6}
+                        y={Math.max(computed.priceTop + 3, yTop + 3)}
+                        width={badgeW}
+                        height={16}
+                        rx={3}
+                        fill="rgba(8,10,15,0.9)"
+                        stroke={edge}
+                        strokeWidth={0.9}
+                      />
+                      <text
+                        x={computed.leftPad + 12}
+                        y={Math.max(computed.priceTop + 14, yTop + 14)}
+                        fill={isLong ? '#6ee7b7' : '#fda4af'}
+                        fontSize="9.2"
+                        fontWeight="700"
+                        fontFamily="JetBrains Mono, monospace"
+                      >
+                        {badgeText}
+                      </text>
+                    </>
+                  );
+                })()}
               </g>
             );
           })() : (
@@ -1117,9 +1282,125 @@ export function FiveRuleTradingChart({
                     />
                   </g>
                 )}
+                {showEntrySignals && (() => {
+                  const em = markerByTime.get(b.time);
+                  if (!em) return null;
+                  const diamondOffset = showDiamond && b.diamondMarker ? 11 : 0;
+                  if (em.type === 'ENTRY_BUY') {
+                    const topY = Math.min(computed.priceTop + computed.priceHeight - 20, yL + 6 + diamondOffset);
+                    return (
+                      <g>
+                        <polygon
+                          points={`${x},${topY} ${x + 4.8},${topY + 6.5} ${x - 4.8},${topY + 6.5}`}
+                          fill="#10b981"
+                          stroke="#052e16"
+                          strokeWidth={0.8}
+                        />
+                        <rect x={x - 13} y={topY + 7.5} width={26} height={11.5} rx={2} fill="#059669" />
+                        <text x={x} y={topY + 16} textAnchor="middle" fill="#ecfdf5" fontSize="7.4" fontWeight="800" fontFamily="JetBrains Mono, monospace">
+                          BUY
+                        </text>
+                      </g>
+                    );
+                  }
+                  if (em.type === 'ENTRY_SELL') {
+                    const botY = Math.max(computed.priceTop + 20, yH - 6 - diamondOffset);
+                    return (
+                      <g>
+                        <polygon
+                          points={`${x},${botY} ${x + 4.8},${botY - 6.5} ${x - 4.8},${botY - 6.5}`}
+                          fill="#f43f5e"
+                          stroke="#4c0519"
+                          strokeWidth={0.8}
+                        />
+                        <rect x={x - 14.5} y={botY - 19} width={29} height={11.5} rx={2} fill="#e11d48" />
+                        <text x={x} y={botY - 10.6} textAnchor="middle" fill="#fff1f2" fontSize="7.4" fontWeight="800" fontFamily="JetBrains Mono, monospace">
+                          SELL
+                        </text>
+                      </g>
+                    );
+                  }
+                  if (em.type === 'READY_BUY') {
+                    const py = Math.min(computed.priceTop + computed.priceHeight - 13, yL + 10 + diamondOffset);
+                    return (
+                      <g opacity={0.9}>
+                        <circle cx={x} cy={py} r={3.2} fill="#f59e0b" stroke="#090b0e" strokeWidth={0.8} />
+                        <text x={x} y={py + 9.5} textAnchor="middle" fill="#fcd34d" fontSize="6.6" fontWeight="700" fontFamily="JetBrains Mono, monospace">
+                          PREP
+                        </text>
+                      </g>
+                    );
+                  }
+                  if (em.type === 'READY_SELL') {
+                    const py = Math.max(computed.priceTop + 13, yH - 10 - diamondOffset);
+                    return (
+                      <g opacity={0.9}>
+                        <circle cx={x} cy={py} r={3.2} fill="#f59e0b" stroke="#090b0e" strokeWidth={0.8} />
+                        <text x={x} y={py - 5.5} textAnchor="middle" fill="#fcd34d" fontSize="6.6" fontWeight="700" fontFamily="JetBrains Mono, monospace">
+                          PREP
+                        </text>
+                      </g>
+                    );
+                  }
+                  if (em.type === 'TP_BUY' || em.type === 'TP_SELL') {
+                    const py = em.type === 'TP_SELL'
+                      ? Math.min(computed.priceTop + computed.priceHeight - 6, yL + 18 + diamondOffset)
+                      : Math.max(computed.priceTop + 10, yH - 16 - diamondOffset);
+                    return (
+                      <g opacity={0.88}>
+                        <text x={x} y={py} textAnchor="middle" fill="#67e8f9" fontSize="6.8" fontWeight="800" fontFamily="JetBrains Mono, monospace">
+                          TP
+                        </text>
+                      </g>
+                    );
+                  }
+                  return null;
+                })()}
               </g>
             );
           })}
+
+          {/* Un-locked Suggested Entry Zone Guide (only when Entry ON & Zone Lock isn't already showing a locked band) */}
+          {showEntrySignals &&
+            !report.zoneLock?.activeZone &&
+            entrySignals.readiness.entryLow !== null &&
+            entrySignals.readiness.entryHigh !== null &&
+            (entrySignals.readiness.stage === 'READY_BUY' ||
+              entrySignals.readiness.stage === 'READY_SELL' ||
+              entrySignals.readiness.stage === 'TRIGGERED_BUY' ||
+              entrySignals.readiness.stage === 'TRIGGERED_SELL') && (() => {
+              const isBuyEntry = entrySignals.readiness.direction === 'BUY';
+              const y1 = computed.yForPrice(entrySignals.readiness.entryHigh);
+              const y2 = computed.yForPrice(entrySignals.readiness.entryLow);
+              const top = Math.max(computed.priceTop, Math.min(y1, y2));
+              const h = Math.max(5, Math.min(computed.priceTop + computed.priceHeight, Math.max(y1, y2)) - top);
+              const stroke = isBuyEntry ? '#10b981' : '#f43f5e';
+              return (
+                <g pointerEvents="none">
+                  <rect
+                    x={computed.leftPad + computed.plotW * 0.52}
+                    y={top}
+                    width={computed.plotW * 0.48}
+                    height={h}
+                    fill={isBuyEntry ? 'rgba(16,185,129,0.10)' : 'rgba(244,63,94,0.10)'}
+                    stroke={stroke}
+                    strokeWidth={0.9}
+                    strokeDasharray="4 3"
+                  />
+                  <text
+                    x={computed.width - computed.rightPad - 6}
+                    y={Math.max(computed.priceTop + 10, top - 3)}
+                    textAnchor="end"
+                    fill={isBuyEntry ? '#6ee7b7' : '#fda4af'}
+                    fontSize="8.5"
+                    fontWeight="700"
+                    fontFamily="JetBrains Mono, monospace"
+                  >
+                    {`ENTRY ${isBuyEntry ? 'BUY' : 'SELL'} ${fmtShort(entrySignals.readiness.entryLow, symbol)}–${fmtShort(entrySignals.readiness.entryHigh, symbol)}`}
+                  </text>
+                </g>
+              );
+            })()}
 
           {/* Bottom-left live Next Candle Countdown inside price pane */}
           <text

@@ -1,4 +1,5 @@
 import type { MarketSnapshotResponse, SymbolPair } from '../lib/types.ts';
+import { buildChartEntrySignals } from '../lib/entry-signals.ts';
 import { computeSignalToolTally } from '../lib/signal-counter.ts';
 
 function fmt(val: number | undefined, symbol: SymbolPair): string {
@@ -57,7 +58,9 @@ export function answerFiveRuleQuant(
 
   const syn = f.synergy;
   const tally = computeSignalToolTally(f, spot);
+  const entrySignals = buildChartEntrySignals(f, sym, tf, spot);
 
+  const asksEntryPrep = /ready|prep|trigger|when.*entry|entry.*signal|ត្រៀម|ចូល.*ពេល|សញ្ញា.*ចូល/i.test(q);
   const asksCount = /count|tally|how many|signal.*tool|indicator.*count|រាប់|ប៉ុន្មាន|ឧបករណ៍|សញ្ញាសរុប/i.test(q);
   const asksSynergy = /synergy|playbook|archetype|backtest|risk\s*size|lot|size|ទំហំ|យុទ្ធសាស្ត្រ|សមត្ថភាព|ប្រវត្តិ/i.test(q);
   const asksKTrend = /k\s*trend|ktr|exhaust|respect|squeeze|slope|trend/i.test(q);
@@ -70,7 +73,25 @@ export function answerFiveRuleQuant(
   const sections: string[] = [];
 
   if (km) {
-    if (asksCount) {
+    if (asksEntryPrep) {
+      const rd = entrySignals.readiness;
+      const checks = rd.checklist
+        .map((c) => `${c.status === 'PASS' ? '✅' : c.status === 'PREP' ? '🟡' : '⚪'} ${c.labelKm}: **${c.value}**`)
+        .join('\n- ');
+      const recentLine = entrySignals.recentEntries
+        .slice(0, 3)
+        .map((m) => `${m.labelKm} ${fmt(m.closePrice, sym)} (${m.barsAgo} ទៀនមុន)`)
+        .join(' · ');
+      sections.push(
+        `**ប្រព័ន្ធត្រៀមចូល Entry (${sym} ${tf} · $${fmt(spot, sym)}) — ${rd.stageLabelKm} (${rd.scorePct}% · ${rd.passCount}/5)**`,
+        `- លក្ខខណ្ឌបន្ទាប់: **${rd.nextTriggerKm}**`,
+        `- ពិនិត្យ 5 ចំណុច:\n- ${checks}`,
+        rd.entryLow !== null && rd.entryHigh !== null
+          ? `- តំបន់ Entry: **${fmt(rd.entryLow, sym)}–${fmt(rd.entryHigh, sym)}** · SL: **${rd.stopLoss !== null ? fmt(rd.stopLoss, sym) : '—'}** · TP1/TP2: **${rd.tp1 !== null ? fmt(rd.tp1, sym) : '—'} / ${rd.tp2 !== null ? fmt(rd.tp2, sym) : '—'}**`
+          : '',
+        recentLine ? `- សញ្ញាថ្មីៗលើក្រាហ្វ: ${recentLine}` : ''
+      );
+    } else if (asksCount) {
       const voteList = (v: 'BUY' | 'SELL' | 'WAIT') =>
         tally.tools
           .filter((t) => t.vote === v)
@@ -173,6 +194,7 @@ export function answerFiveRuleQuant(
     } else {
       sections.push(
         `**សង្ខេប 5 Rules (${sym} ${tf} · $${fmt(spot, sym)}) — ${f.verdict.replace('_', ' ')} (${f.alignedCount}/5 · ${f.confidence}%)**`,
+        `- ត្រៀម Entry: **${entrySignals.readiness.stageLabelKm} (${entrySignals.readiness.scorePct}% · ${entrySignals.readiness.passCount}/5)**`,
         `- រាប់ឧបករណ៍ (${tally.total}): **${tally.buyCount} ទិញ · ${tally.sellCount} លក់ · ${tally.waitCount} រង់ចាំ** (${tally.strengthLabelKm})`,
         `- 01 OP: **${fmt(f.op.price, sym)}** (${f.op.position}) · 02 CCRY: **${f.ccry.color}** (${f.ccry.bullMaCount}/10 MAs)`,
         `- 03 MLP: **${fmt(f.mlp.price, sym)}** (${f.mlp.position}) · 04 KSI: **${f.ksi.bias}** (${f.ksi.strengthLabel})`,
@@ -189,7 +211,20 @@ export function answerFiveRuleQuant(
       `*(Live Quant Engine — ទិន្នន័យផ្សារផ្ទាល់។ ដាក់ **GEMINI_API_KEY** / **GROQ_API_KEY** ក្នុង Secrets ដើម្បីប្រើ AI LLM ពេញលេញ។)*`
     );
   } else {
-    if (asksCount) {
+    if (asksEntryPrep) {
+      const rd = entrySignals.readiness;
+      const checks = rd.checklist
+        .map((c) => `${c.status === 'PASS' ? '✅' : c.status === 'PREP' ? '🟡' : '⚪'} ${c.label}: **${c.value}**`)
+        .join('\n- ');
+      sections.push(
+        `**Entry Readiness Radar (${sym} ${tf} · $${fmt(spot, sym)}) — ${rd.stageLabel} (${rd.scorePct}% · ${rd.passCount}/5)**`,
+        `- Next Trigger: **${rd.nextTrigger}**`,
+        `- Checklist:\n- ${checks}`,
+        rd.entryLow !== null && rd.entryHigh !== null
+          ? `- Plan: Entry **${fmt(rd.entryLow, sym)}–${fmt(rd.entryHigh, sym)}** · SL **${rd.stopLoss !== null ? fmt(rd.stopLoss, sym) : '—'}** · TP2 **${rd.tp2 !== null ? fmt(rd.tp2, sym) : '—'}**`
+          : ''
+      );
+    } else if (asksCount) {
       const voteList = (v: 'BUY' | 'SELL' | 'WAIT') =>
         tally.tools
           .filter((t) => t.vote === v)
@@ -231,6 +266,7 @@ export function answerFiveRuleQuant(
     } else {
       sections.push(
         `**5-Rule Summary (${sym} ${tf} · $${fmt(spot, sym)}) — ${f.verdict.replace('_', ' ')} (${f.alignedCount}/5 · ${f.confidence}%)**`,
+        `- Entry Readiness: **${entrySignals.readiness.stageLabel} (${entrySignals.readiness.scorePct}% · ${entrySignals.readiness.passCount}/5)**`,
         `- Signal Tally (${tally.total}): **${tally.buyCount} BUY · ${tally.sellCount} SELL · ${tally.waitCount} WAIT** (${tally.strengthLabel})`,
         `- 01 OP: **${fmt(f.op.price, sym)}** (${f.op.position}) · 02 CCRY: **${f.ccry.color}** (${f.ccry.bullMaCount}/10 MAs)`,
         `- 03 MLP: **${fmt(f.mlp.price, sym)}** (${f.mlp.position}) · 04 KSI: **${f.ksi.bias}** (${f.ksi.strengthLabel})`,

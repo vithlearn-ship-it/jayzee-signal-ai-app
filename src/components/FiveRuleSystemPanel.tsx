@@ -30,6 +30,7 @@ import {
   TAB_LABELS,
   type UiLang,
 } from '../lib/five-rule-i18n.ts';
+import { buildChartEntrySignals } from '../lib/entry-signals.ts';
 import { computeSignalToolTally } from '../lib/signal-counter.ts';
 import type {
   FiveRuleSystemReport,
@@ -167,6 +168,7 @@ export function FiveRuleSystemPanel({
   const effectiveSpot =
     liveTicker && liveTicker.price > 0 ? liveTicker.price : spotPrice;
   const tally = computeSignalToolTally(report, effectiveSpot);
+  const entrySignals = buildChartEntrySignals(report, symbol, timeframe, effectiveSpot);
   const isBelowOp = effectiveSpot < report.op.price;
   const isSelling = report.ksi.bias === 'RED';
   const ktrUp2 = report.op.ktrLevels.up2;
@@ -732,6 +734,7 @@ export function FiveRuleSystemPanel({
               liveTicker={liveTicker}
               activeKey={activeRule.key}
               compact
+              lang={lang}
             />
 
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 font-mono text-[10.5px] tabular-nums">
@@ -845,6 +848,7 @@ export function FiveRuleSystemPanel({
                 timeframe={timeframe}
                 liveTicker={liveTicker}
                 activeKey={activeRule.key}
+                lang={lang}
               />
 
               {/* 8-Column Numeric Key Levels Readout Strip with Live % Distance & Nearest S/R Highlight */}
@@ -907,6 +911,127 @@ export function FiveRuleSystemPanel({
                         </div>
                       );
                     })}
+                  </div>
+                );
+              })()}
+
+              {/* Trade Readiness & Recent Entry Signals Card */}
+              {(() => {
+                const rd = entrySignals.readiness;
+                const recent = entrySignals.recentEntries.slice(0, 3);
+                const stageAccent =
+                  rd.stage === 'TRIGGERED_BUY'
+                    ? 'text-emerald-300 border-emerald-400/40 bg-emerald-500/10'
+                    : rd.stage === 'TRIGGERED_SELL'
+                    ? 'text-rose-300 border-rose-400/40 bg-rose-500/10'
+                    : rd.stage === 'READY_BUY'
+                    ? 'text-amber-200 border-amber-400/40 bg-amber-500/10'
+                    : rd.stage === 'READY_SELL'
+                    ? 'text-amber-200 border-amber-400/40 bg-amber-500/10'
+                    : rd.stage === 'NO_TRADE'
+                    ? 'text-rose-300 border-rose-500/35 bg-rose-500/10'
+                    : 'text-slate-300 border-white/[0.1] bg-white/[0.03]';
+                const barColor =
+                  rd.stage === 'TRIGGERED_BUY'
+                    ? 'bg-emerald-400'
+                    : rd.stage === 'TRIGGERED_SELL'
+                    ? 'bg-rose-400'
+                    : rd.stage === 'READY_BUY' || rd.stage === 'READY_SELL'
+                    ? 'bg-amber-400'
+                    : rd.stage === 'NO_TRADE'
+                    ? 'bg-rose-500/70'
+                    : 'bg-slate-500';
+                return (
+                  <div className="rounded-lg border border-white/[0.08] bg-[#0B0E14] p-3.5 space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-300">
+                          {lang === 'km' ? 'ប្រព័ន្ធត្រៀមចូល Entry' : 'Entry Readiness Radar'}
+                        </span>
+                        <span className={`inline-flex items-center gap-1.5 rounded border px-2 py-0.5 text-[10px] font-bold ${stageAccent}`}>
+                          {lang === 'km' ? rd.stageLabelKm : rd.stageLabel}
+                        </span>
+                        <span className="font-mono text-[11px] font-bold text-white tabular-nums">
+                          {rd.scorePct}% ({rd.passCount}/5)
+                        </span>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-[10.5px] tabular-nums text-slate-400">
+                        <span>
+                          BUY <strong className="text-emerald-400">{rd.totalBuyEntries}</strong>
+                        </span>
+                        <span>
+                          SELL <strong className="text-rose-400">{rd.totalSellEntries}</strong>
+                        </span>
+                        <span>
+                          PREP <strong className="text-amber-300">{rd.totalPrepAlerts}</strong>
+                        </span>
+                      </div>
+                    </div>
+
+                    {/* Readiness Progress Bar */}
+                    <div className="h-1.5 w-full overflow-hidden rounded-full bg-white/[0.06]">
+                      <div
+                        className={`h-full transition-all duration-300 ${barColor}`}
+                        style={{ width: `${Math.max(4, rd.scorePct)}%` }}
+                      />
+                    </div>
+
+                    {/* 5-Point Checklist */}
+                    <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+                      {rd.checklist.map((item) => {
+                        const cls =
+                          item.status === 'PASS'
+                            ? 'border-emerald-500/30 bg-emerald-500/[0.05]'
+                            : item.status === 'PREP'
+                            ? 'border-amber-400/30 bg-amber-500/[0.05]'
+                            : 'border-white/[0.06] bg-[#090B0E]';
+                        const dotCls =
+                          item.status === 'PASS'
+                            ? 'bg-emerald-400'
+                            : item.status === 'PREP'
+                            ? 'bg-amber-400'
+                            : 'bg-slate-600';
+                        return (
+                          <div key={item.id} className={`rounded border px-2.5 py-1.5 ${cls}`}>
+                            <div className="flex items-center justify-between gap-1 text-[9.5px] text-slate-400">
+                              <span className="truncate">{lang === 'km' ? item.labelKm : item.label}</span>
+                              <span className={`h-1.5 w-1.5 rounded-full shrink-0 ${dotCls}`} />
+                            </div>
+                            <div className="mt-0.5 font-mono text-[10px] font-semibold text-white truncate tabular-nums">
+                              {item.value}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+
+                    {/* Next Action + Recent Chart Signals */}
+                    <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-2 border-t border-white/[0.06] pt-2.5 text-[11px]">
+                      <div className="text-slate-200">
+                        <span className="text-slate-400 mr-1.5 font-semibold">
+                          {lang === 'km' ? 'លក្ខខណ្ឌបន្ទាប់:' : 'Next Trigger:'}
+                        </span>
+                        {lang === 'km' ? rd.nextTriggerKm : rd.nextTrigger}
+                      </div>
+                      {recent.length > 0 && (
+                        <div className="flex flex-wrap items-center gap-1.5 font-mono text-[10px] tabular-nums shrink-0">
+                          {recent.map((m) => (
+                            <span
+                              key={`${m.type}-${m.time}`}
+                              className={`rounded border px-2 py-0.5 ${
+                                m.type === 'ENTRY_BUY'
+                                  ? 'border-emerald-500/35 bg-emerald-500/10 text-emerald-300'
+                                  : m.type === 'ENTRY_SELL'
+                                  ? 'border-rose-500/35 bg-rose-500/10 text-rose-300'
+                                  : 'border-amber-400/30 bg-amber-500/10 text-amber-200'
+                              }`}
+                            >
+                              {lang === 'km' ? m.labelKm : m.label} · {fmt(m.closePrice, symbol)} ({m.barsAgo}b)
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                    </div>
                   </div>
                 );
               })()}

@@ -2,6 +2,7 @@ import { GoogleGenAI } from '@google/genai';
 import { z } from 'zod';
 import type { LLMProvider, MarketSnapshotResponse } from '../lib/types.ts';
 import { SymbolSchema, TimeframeSchema } from '../lib/validation.ts';
+import { buildChartEntrySignals } from '../lib/entry-signals.ts';
 import { computeSignalToolTally } from '../lib/signal-counter.ts';
 import { getLLMConfigStatus } from './llm.ts';
 import { log } from './logger.ts';
@@ -53,6 +54,7 @@ function buildLiveContext(snapshot: MarketSnapshotResponse): string {
   const f = snapshot.fiveRuleSystem;
   const spot = snapshot.ticker.price;
   const tally = computeSignalToolTally(f, spot);
+  const entrySignals = buildChartEntrySignals(f, snapshot.symbol, snapshot.timeframe, spot);
   const fmt = (n: number | undefined) =>
     typeof n === 'number' && Number.isFinite(n)
       ? Number(n.toFixed(snapshot.symbol === 'XAUUSD' ? 2 : 1))
@@ -83,6 +85,20 @@ function buildLiveContext(snapshot: MarketSnapshotResponse): string {
           group: t.group,
           vote: t.vote,
           value: t.value,
+        })),
+      },
+      entryReadiness: {
+        stage: entrySignals.readiness.stage,
+        direction: entrySignals.readiness.direction,
+        scorePct: entrySignals.readiness.scorePct,
+        passCount: entrySignals.readiness.passCount,
+        nextTrigger: entrySignals.readiness.nextTrigger,
+        checklist: entrySignals.readiness.checklist,
+        recentEntries: entrySignals.recentEntries.slice(0, 3).map((m) => ({
+          type: m.type,
+          price: m.closePrice,
+          barsAgo: m.barsAgo,
+          score: m.score,
         })),
       },
       headline: f?.headline,
