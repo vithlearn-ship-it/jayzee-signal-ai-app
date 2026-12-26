@@ -533,3 +533,44 @@ test('5-rule synergy engine builds 6-pair matrix, enforces 0x risk on news black
   assert.equal(blackoutReport.synergy!.riskLabel, 'STAND ASIDE (0.0×)');
   assert.equal(blackoutReport.synergy!.archetype, 'DEAD_CHOP');
 });
+
+test('12-tool signal counter sums cleanly, reacts to live spot overrides, and enforces WAIT on news blackout', async () => {
+  const { buildFiveRuleSystem } = await import('../src/lib/five-rule-system.ts');
+  const { computeSignalToolTally } = await import('../src/lib/signal-counter.ts');
+
+  const candles = makeTrendingCandles(160, 3500, 2.2);
+  const spot = candles[candles.length - 1].close;
+  const report = buildFiveRuleSystem(candles, 'XAUUSD', spot, 25, 'M15', {
+    score: 20,
+    highImpactActive: false,
+    noTradeWindow: false,
+  });
+
+  const liveTally = computeSignalToolTally(report, spot);
+  assert.equal(liveTally.total, 12);
+  assert.equal(liveTally.buyCount + liveTally.sellCount + liveTally.waitCount, 12);
+  assert.equal(liveTally.coreBuy + liveTally.coreSell + liveTally.coreWait, 5);
+  assert.equal(liveTally.dominant, 'BUY');
+  assert.ok(liveTally.buyCount >= 6, `Expected bullish tally >= 6 BUY, got ${liveTally.compactTag}`);
+
+  // Dropping live spot below OP, MLP, and 30MA must flip those 3 dynamic tools to SELL instantaneously
+  const lowSpot = Math.min(report.op.price, report.mlp.price, report.ccry.ma30) - 25;
+  const droppedTally = computeSignalToolTally(report, lowSpot);
+  assert.equal(droppedTally.tools.find((t) => t.id === 'op')?.vote, 'SELL');
+  assert.equal(droppedTally.tools.find((t) => t.id === 'mlp')?.vote, 'SELL');
+  assert.equal(droppedTally.tools.find((t) => t.id === 'ma30')?.vote, 'SELL');
+  assert.equal(droppedTally.buyCount + droppedTally.sellCount + droppedTally.waitCount, 12);
+
+  // News blackout must force dominant === WAIT
+  const blackoutReport = buildFiveRuleSystem(candles, 'XAUUSD', spot, 25, 'M15', {
+    score: -30,
+    highImpactActive: true,
+    noTradeWindow: true,
+    noTradeReason: 'NFP release',
+  });
+  const blackoutTally = computeSignalToolTally(blackoutReport, spot);
+  assert.equal(blackoutTally.total, 12);
+  assert.equal(blackoutTally.dominant, 'WAIT');
+  assert.equal(blackoutTally.tools.find((t) => t.id === 'macro')?.value, 'BLACKOUT');
+});
+

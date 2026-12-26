@@ -1,4 +1,5 @@
 import type { MarketSnapshotResponse, SymbolPair } from '../lib/types.ts';
+import { computeSignalToolTally } from '../lib/signal-counter.ts';
 
 function fmt(val: number | undefined, symbol: SymbolPair): string {
   if (typeof val !== 'number' || !Number.isFinite(val)) return '—';
@@ -55,7 +56,9 @@ export function answerFiveRuleQuant(
   const aud = f.diamondAudit;
 
   const syn = f.synergy;
+  const tally = computeSignalToolTally(f, spot);
 
+  const asksCount = /count|tally|how many|signal.*tool|indicator.*count|រាប់|ប៉ុន្មាន|ឧបករណ៍|សញ្ញាសរុប/i.test(q);
   const asksSynergy = /synergy|playbook|archetype|backtest|risk\s*size|lot|size|ទំហំ|យុទ្ធសាស្ត្រ|សមត្ថភាព|ប្រវត្តិ/i.test(q);
   const asksKTrend = /k\s*trend|ktr|exhaust|respect|squeeze|slope|trend/i.test(q);
   const asksDiamond = /diamond|fake|trap|sweep|បន្លំ|ទុកចិត្ត/i.test(q);
@@ -67,7 +70,22 @@ export function answerFiveRuleQuant(
   const sections: string[] = [];
 
   if (km) {
-    if (asksSynergy && syn) {
+    if (asksCount) {
+      const voteList = (v: 'BUY' | 'SELL' | 'WAIT') =>
+        tally.tools
+          .filter((t) => t.vote === v)
+          .map((t) => `${t.labelKm} (${t.value})`)
+          .join(', ');
+      sections.push(
+        `**រាប់ឧបករណ៍ផ្ដល់សញ្ញា ${tally.total} ផ្ទាល់ (${sym} ${tf} · $${fmt(spot, sym)})**`,
+        `- លទ្ធផលរួម: **${tally.strengthLabelKm}** — **${tally.buyCount} ទិញ · ${tally.sellCount} លក់ · ${tally.waitCount} រង់ចាំ** (${tally.agreementPct}% ស្របគ្នា)`,
+        `- Core 5 Rules: **${tally.coreBuy} ទិញ · ${tally.coreSell} លក់ · ${tally.coreWait} រង់ចាំ** (ពី 5)`,
+        tally.buyCount > 0 ? `- 🟢 ទិញ (${tally.buyCount}): ${voteList('BUY')}` : `- 🟢 ទិញ (0): គ្មាន`,
+        tally.sellCount > 0 ? `- 🔴 លក់ (${tally.sellCount}): ${voteList('SELL')}` : `- 🔴 លក់ (0): គ្មាន`,
+        tally.waitCount > 0 ? `- ⚪ រង់ចាំ (${tally.waitCount}): ${voteList('WAIT')}` : `- ⚪ រង់ចាំ (0): គ្មាន`,
+        `- ចំណាំ: ឧបករណ៍ OP, MLP និង 30MA ធ្វើបច្ចុប្បន្នភាពរាប់សារថ្មីភ្លាមៗតាមតម្លៃផ្ទាល់។`
+      );
+    } else if (asksSynergy && syn) {
       const conflicts = syn.pairs.filter((p) => p.status === 'CONFLICT').map((p) => p.pair);
       const synergies = syn.pairs.filter((p) => p.status === 'SYNERGY').map((p) => p.pair);
       const btLines = syn.backtest.buckets
@@ -155,6 +173,7 @@ export function answerFiveRuleQuant(
     } else {
       sections.push(
         `**សង្ខេប 5 Rules (${sym} ${tf} · $${fmt(spot, sym)}) — ${f.verdict.replace('_', ' ')} (${f.alignedCount}/5 · ${f.confidence}%)**`,
+        `- រាប់ឧបករណ៍ (${tally.total}): **${tally.buyCount} ទិញ · ${tally.sellCount} លក់ · ${tally.waitCount} រង់ចាំ** (${tally.strengthLabelKm})`,
         `- 01 OP: **${fmt(f.op.price, sym)}** (${f.op.position}) · 02 CCRY: **${f.ccry.color}** (${f.ccry.bullMaCount}/10 MAs)`,
         `- 03 MLP: **${fmt(f.mlp.price, sym)}** (${f.mlp.position}) · 04 KSI: **${f.ksi.bias}** (${f.ksi.strengthLabel})`,
         `- 05 Diamond: **${dm.qualityLabel ?? 'MODERATE'} ${dm.qualityScore ?? 0}%** (${dm.confirmedCount ?? 0}✓ / ${dm.filteredFakeCount ?? 0}×)`,
@@ -170,7 +189,21 @@ export function answerFiveRuleQuant(
       `*(Live Quant Engine — ទិន្នន័យផ្សារផ្ទាល់។ ដាក់ **GEMINI_API_KEY** / **GROQ_API_KEY** ក្នុង Secrets ដើម្បីប្រើ AI LLM ពេញលេញ។)*`
     );
   } else {
-    if (asksSynergy && syn) {
+    if (asksCount) {
+      const voteList = (v: 'BUY' | 'SELL' | 'WAIT') =>
+        tally.tools
+          .filter((t) => t.vote === v)
+          .map((t) => `${t.label} (${t.value})`)
+          .join(', ');
+      sections.push(
+        `**Live ${tally.total}-Tool Signal Tally (${sym} ${tf} · $${fmt(spot, sym)})**`,
+        `- Overall: **${tally.strengthLabel}** — **${tally.buyCount} BUY · ${tally.sellCount} SELL · ${tally.waitCount} WAIT** (${tally.agreementPct}% agreement)`,
+        `- Core 5 Rules: **${tally.coreBuy} BUY · ${tally.coreSell} SELL · ${tally.coreWait} WAIT**`,
+        tally.buyCount > 0 ? `- BUY (${tally.buyCount}): ${voteList('BUY')}` : `- BUY (0): None`,
+        tally.sellCount > 0 ? `- SELL (${tally.sellCount}): ${voteList('SELL')}` : `- SELL (0): None`,
+        tally.waitCount > 0 ? `- WAIT (${tally.waitCount}): ${voteList('WAIT')}` : `- WAIT (0): None`
+      );
+    } else if (asksSynergy && syn) {
       const btLines = syn.backtest.buckets
         .map((b) => `${b.label}: **${b.hitRatePct}%** (${b.avgR >= 0 ? '+' : ''}${b.avgR}R, PF ${b.profitFactor})`)
         .join(' · ');
@@ -198,6 +231,7 @@ export function answerFiveRuleQuant(
     } else {
       sections.push(
         `**5-Rule Summary (${sym} ${tf} · $${fmt(spot, sym)}) — ${f.verdict.replace('_', ' ')} (${f.alignedCount}/5 · ${f.confidence}%)**`,
+        `- Signal Tally (${tally.total}): **${tally.buyCount} BUY · ${tally.sellCount} SELL · ${tally.waitCount} WAIT** (${tally.strengthLabel})`,
         `- 01 OP: **${fmt(f.op.price, sym)}** (${f.op.position}) · 02 CCRY: **${f.ccry.color}** (${f.ccry.bullMaCount}/10 MAs)`,
         `- 03 MLP: **${fmt(f.mlp.price, sym)}** (${f.mlp.position}) · 04 KSI: **${f.ksi.bias}** (${f.ksi.strengthLabel})`,
         `- 05 Diamond: **${dm.qualityLabel ?? 'MODERATE'} (${dm.qualityScore ?? 0}%)** · ${dm.confirmedCount ?? 0}✓ / ${dm.filteredFakeCount ?? 0}×`,

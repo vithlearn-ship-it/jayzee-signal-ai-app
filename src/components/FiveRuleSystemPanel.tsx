@@ -30,6 +30,7 @@ import {
   TAB_LABELS,
   type UiLang,
 } from '../lib/five-rule-i18n.ts';
+import { computeSignalToolTally } from '../lib/signal-counter.ts';
 import type {
   FiveRuleSystemReport,
   FiveRuleVerdict,
@@ -165,6 +166,7 @@ export function FiveRuleSystemPanel({
 
   const effectiveSpot =
     liveTicker && liveTicker.price > 0 ? liveTicker.price : spotPrice;
+  const tally = computeSignalToolTally(report, effectiveSpot);
   const isBelowOp = effectiveSpot < report.op.price;
   const isSelling = report.ksi.bias === 'RED';
   const ktrUp2 = report.op.ktrLevels.up2;
@@ -239,6 +241,38 @@ export function FiveRuleSystemPanel({
                   {liveTicker.change24hPct.toFixed(2)}%
                 </span>
               )}
+              <button
+                type="button"
+                onClick={() => jumpToTab('synergy')}
+                title={
+                  lang === 'km'
+                    ? 'ចុចមើលឧបករណ៍ផ្ដល់សញ្ញាទាំង 12'
+                    : 'View all 12 signal tools'
+                }
+                className="inline-flex items-center gap-2 font-mono text-[11px] tabular-nums hover:opacity-85 transition-opacity cursor-pointer"
+              >
+                <span className="text-slate-600">·</span>
+                <span className="text-emerald-400 font-bold">
+                  {tally.buyCount} {lang === 'km' ? 'ទិញ' : 'B'}
+                </span>
+                <span className="text-rose-400 font-bold">
+                  {tally.sellCount} {lang === 'km' ? 'លក់' : 'S'}
+                </span>
+                <span className="text-slate-400">
+                  {tally.waitCount} {lang === 'km' ? 'រង់ចាំ' : 'W'}
+                </span>
+                <span className="flex h-1.5 w-14 overflow-hidden rounded-full bg-white/[0.08]">
+                  <span
+                    className="h-full bg-emerald-400"
+                    style={{ width: `${(tally.buyCount / Math.max(tally.total, 1)) * 100}%` }}
+                  />
+                  <span
+                    className="h-full bg-rose-400"
+                    style={{ width: `${(tally.sellCount / Math.max(tally.total, 1)) * 100}%` }}
+                  />
+                </span>
+                <span className="text-slate-500">({tally.total})</span>
+              </button>
             </div>
             <p className="text-xs text-slate-400">{report.explanation}</p>
           </div>
@@ -991,6 +1025,78 @@ export function FiveRuleSystemPanel({
                   : 'text-slate-300';
               return (
                 <div className="space-y-4">
+                  {/* Live 12-Tool Signal Tally Matrix */}
+                  <div className="space-y-2.5 border-b border-white/[0.07] pb-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                      <span className="font-semibold text-white">
+                        {lang === 'km'
+                          ? `រាប់ឧបករណ៍ផ្ដល់សញ្ញាសរុប (${tally.total} ឧបករណ៍)`
+                          : `Live 12-Tool Signal Tally (${tally.dominantCount}/${tally.total} ${tally.dominant})`}
+                      </span>
+                      <div className="flex items-center gap-3 font-mono tabular-nums">
+                        <span className="text-emerald-400 font-bold">
+                          {tally.buyCount} {lang === 'km' ? 'ទិញ' : 'BUY'}
+                        </span>
+                        <span className="text-rose-400 font-bold">
+                          {tally.sellCount} {lang === 'km' ? 'លក់' : 'SELL'}
+                        </span>
+                        <span className="text-slate-400">
+                          {tally.waitCount} {lang === 'km' ? 'រង់ចាំ' : 'WAIT'}
+                        </span>
+                        <span className="text-amber-300 font-semibold">
+                          {lang === 'km' ? tally.strengthLabelKm : tally.strengthLabel}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="h-2 w-full flex overflow-hidden rounded-full bg-white/[0.08]">
+                      <div
+                        className="h-full bg-emerald-400 transition-all duration-300"
+                        style={{ width: `${(tally.buyCount / Math.max(tally.total, 1)) * 100}%` }}
+                      />
+                      <div
+                        className="h-full bg-slate-600 transition-all duration-300"
+                        style={{ width: `${(tally.waitCount / Math.max(tally.total, 1)) * 100}%` }}
+                      />
+                      <div
+                        className="h-full bg-rose-400 transition-all duration-300"
+                        style={{ width: `${(tally.sellCount / Math.max(tally.total, 1)) * 100}%` }}
+                      />
+                    </div>
+
+                    <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-6 gap-2 font-mono text-[10.5px] tabular-nums">
+                      {tally.tools.map((tool) => {
+                        const cls =
+                          tool.vote === 'BUY'
+                            ? 'border-emerald-500/25 bg-emerald-500/[0.05]'
+                            : tool.vote === 'SELL'
+                            ? 'border-rose-500/25 bg-rose-500/[0.05]'
+                            : 'border-white/[0.07] bg-white/[0.02]';
+                        const vCls =
+                          tool.vote === 'BUY'
+                            ? 'text-emerald-400'
+                            : tool.vote === 'SELL'
+                            ? 'text-rose-400'
+                            : 'text-slate-400';
+                        return (
+                          <div key={tool.id} className={`rounded-lg border px-2.5 py-2 ${cls}`}>
+                            <div className="flex items-center justify-between gap-1">
+                              <span className="font-sans text-[10.5px] font-semibold text-white truncate">
+                                {lang === 'km' ? tool.labelKm : tool.label}
+                              </span>
+                              <span className={`font-bold shrink-0 ${vCls}`}>
+                                {tool.vote}
+                              </span>
+                            </div>
+                            <div className="mt-0.5 text-[10px] text-slate-400 truncate">
+                              {tool.value}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+
                   {/* Playbook Header */}
                   <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-white/[0.07] pb-4">
                     <div className="space-y-1.5 max-w-2xl">

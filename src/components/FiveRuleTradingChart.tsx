@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { computeSignalToolTally } from '../lib/signal-counter.ts';
 import type {
   FiveRuleChartBar,
   FiveRuleSystemReport,
@@ -116,6 +117,11 @@ export function FiveRuleTradingChart({
     liveTicker && liveTicker.price > 0
       ? liveTicker.price
       : report.bars[report.bars.length - 1]?.close ?? report.op.price;
+
+  const tally = useMemo(
+    () => computeSignalToolTally(report, livePrice),
+    [report, livePrice]
+  );
 
   // Apply real-time SSE spot price onto the forming rightmost candle
   const visibleBars = useMemo(() => {
@@ -320,16 +326,22 @@ export function FiveRuleTradingChart({
       });
     }
 
-    // Live Price Line (clean slate/white rail tag + right live price badge)
+    // Live Price Line (color-coded to live 12-tool signal tally!)
+    const priceBadgeColor =
+      tally.dominant === 'BUY'
+        ? '#10b981'
+        : tally.dominant === 'SELL'
+        ? '#f43f5e'
+        : '#94a3b8';
     rawLines.push({
       id: 'price',
-      label: 'Price Line',
+      label: `${tally.buyCount}B·${tally.sellCount}S`,
       price: livePrice,
-      color: '#cbd5e1',
-      badgeBg: '#94a3b8',
+      color: priceBadgeColor,
+      badgeBg: priceBadgeColor,
       badgeText: '#090b0e',
       dashed: '3 3',
-      strokeWidth: 1.0,
+      strokeWidth: 1.15,
       emphasis: true,
       style: 'rail',
     });
@@ -347,17 +359,17 @@ export function FiveRuleTradingChart({
     const railLines = lines
       .filter((l) => l.style === 'rail')
       .sort((a, b) => a.badgeY - b.badgeY);
-    const minGap = 18;
     for (let i = 1; i < railLines.length; i++) {
-      if (railLines[i].badgeY - railLines[i - 1].badgeY < minGap) {
-        railLines[i].badgeY = railLines[i - 1].badgeY + minGap;
+      const gap = railLines[i - 1].id === 'price' ? 29 : railLines[i].id === 'price' ? 24 : 18;
+      if (railLines[i].badgeY - railLines[i - 1].badgeY < gap) {
+        railLines[i].badgeY = railLines[i - 1].badgeY + gap;
       }
     }
-    const maxBadgeY = priceTop + priceHeight - 8;
+    const maxBadgeY = priceTop + priceHeight - 14;
     if (railLines.length > 0 && railLines[railLines.length - 1].badgeY > maxBadgeY) {
       const overflow = railLines[railLines.length - 1].badgeY - maxBadgeY;
       for (const item of railLines) {
-        item.badgeY = Math.max(priceTop + 8, item.badgeY - overflow);
+        item.badgeY = Math.max(priceTop + 10, item.badgeY - overflow);
       }
     }
 
@@ -412,6 +424,7 @@ export function FiveRuleTradingChart({
     showSubPanes,
     isSellingNow,
     symbol,
+    tally,
   ]);
 
   const hoveredBar: FiveRuleChartBar | null =
@@ -552,6 +565,15 @@ export function FiveRuleTradingChart({
             <span className={barChgPct >= 0 ? 'text-emerald-400' : 'text-rose-400'}>
               Chg {barChgPct >= 0 ? '+' : ''}
               {barChgPct.toFixed(2)}%
+            </span>
+            <span className="text-slate-600">|</span>
+            <span className="font-semibold">
+              <span className="text-emerald-400">{tally.buyCount} BUY</span>
+              <span className="text-slate-600 mx-1">·</span>
+              <span className="text-rose-400">{tally.sellCount} SELL</span>
+              <span className="text-slate-600 mx-1">·</span>
+              <span className="text-slate-400">{tally.waitCount} WAIT</span>
+              <span className="text-slate-500 ml-1">({tally.total})</span>
             </span>
           </div>
           <span className="text-slate-400 text-[10px]">
@@ -985,12 +1007,12 @@ export function FiveRuleTradingChart({
                 >
                   {lvl.label}
                 </text>
-                {/* Right price badge */}
+                {/* Right price badge (+ live signal count tag attached to live price) */}
                 <rect
                   x={computed.width - computed.rightPad + 2}
                   y={lvl.badgeY - 8}
                   width={82}
-                  height={16}
+                  height={lvl.id === 'price' ? 27 : 16}
                   rx={2}
                   fill={lvl.badgeBg}
                 />
@@ -1005,6 +1027,19 @@ export function FiveRuleTradingChart({
                 >
                   {fmtShort(lvl.price, symbol)}
                 </text>
+                {lvl.id === 'price' && (
+                  <text
+                    x={computed.width - computed.rightPad + 43}
+                    y={lvl.badgeY + 14.5}
+                    textAnchor="middle"
+                    fill="#090b0e"
+                    fontSize="8.2"
+                    fontWeight="800"
+                    fontFamily="JetBrains Mono, monospace"
+                  >
+                    {`${tally.buyCount}B ${tally.sellCount}S ${tally.waitCount}W`}
+                  </text>
+                )}
               </g>
             );
           })}

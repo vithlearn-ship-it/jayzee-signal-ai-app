@@ -15,6 +15,7 @@ import {
   saveUiLang,
   type UiLang,
 } from '../lib/five-rule-i18n.ts';
+import { computeSignalToolTally } from '../lib/signal-counter.ts';
 import type {
   FiveRuleVerdict,
   MarketSnapshotResponse,
@@ -279,6 +280,7 @@ export function OPTerminalPage({
           const v = verdictPill(report?.verdict);
           const Icon = v.Icon;
           const isFocused = viewMode === sym;
+          const tally = computeSignalToolTally(report, ticker?.price);
           return (
             <button
               key={sym}
@@ -312,7 +314,7 @@ export function OPTerminalPage({
                     </span>
                   )}
                 </div>
-                <div className="mt-1 flex items-baseline gap-2.5 font-mono tabular-nums">
+                <div className="mt-1 flex flex-wrap items-baseline gap-x-2.5 gap-y-1 font-mono tabular-nums">
                   <span className="text-xl font-bold text-white">
                     {ticker ? `$${fmt(ticker.price, sym)}` : '—'}
                   </span>
@@ -328,7 +330,32 @@ export function OPTerminalPage({
                       {ticker.change24hPct.toFixed(2)}%
                     </span>
                   )}
+                  {tally.total > 0 && (
+                    <span className="inline-flex items-center gap-1.5 text-[10.5px]">
+                      <span className="text-slate-600">·</span>
+                      <span className="text-emerald-400 font-bold">{tally.buyCount}B</span>
+                      <span className="text-rose-400 font-bold">{tally.sellCount}S</span>
+                      <span className="text-slate-400">{tally.waitCount}W</span>
+                    </span>
+                  )}
                 </div>
+                {tally.total > 0 && (
+                  <div className="mt-1.5 flex items-center gap-2">
+                    <div className="flex h-1 w-28 overflow-hidden rounded-full bg-white/[0.08]">
+                      <div
+                        className="h-full bg-emerald-400"
+                        style={{ width: `${(tally.buyCount / tally.total) * 100}%` }}
+                      />
+                      <div
+                        className="h-full bg-rose-400"
+                        style={{ width: `${(tally.sellCount / tally.total) * 100}%` }}
+                      />
+                    </div>
+                    <span className="font-mono text-[9.5px] text-slate-400 tabular-nums">
+                      {lang === 'km' ? tally.strengthLabelKm : tally.strengthLabel} ({tally.dominantCount}/{tally.total})
+                    </span>
+                  </div>
+                )}
               </div>
 
               <div className="text-right font-mono tabular-nums space-y-0.5">

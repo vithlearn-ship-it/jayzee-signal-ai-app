@@ -2,6 +2,7 @@ import { GoogleGenAI } from '@google/genai';
 import { z } from 'zod';
 import type { LLMProvider, MarketSnapshotResponse } from '../lib/types.ts';
 import { SymbolSchema, TimeframeSchema } from '../lib/validation.ts';
+import { computeSignalToolTally } from '../lib/signal-counter.ts';
 import { getLLMConfigStatus } from './llm.ts';
 import { log } from './logger.ts';
 
@@ -51,6 +52,7 @@ Strict grounding rules:
 function buildLiveContext(snapshot: MarketSnapshotResponse): string {
   const f = snapshot.fiveRuleSystem;
   const spot = snapshot.ticker.price;
+  const tally = computeSignalToolTally(f, spot);
   const fmt = (n: number | undefined) =>
     typeof n === 'number' && Number.isFinite(n)
       ? Number(n.toFixed(snapshot.symbol === 'XAUUSD' ? 2 : 1))
@@ -66,6 +68,23 @@ function buildLiveContext(snapshot: MarketSnapshotResponse): string {
       verdict: f?.verdict ?? 'WAIT',
       confidence: f?.confidence ?? 0,
       alignedCount: f ? `${f.alignedCount}/5 (Bull ${f.bullCount}, Bear ${f.bearCount})` : '0/5',
+      signalToolTally: {
+        summary: tally.compactTag,
+        total: tally.total,
+        buyCount: tally.buyCount,
+        sellCount: tally.sellCount,
+        waitCount: tally.waitCount,
+        core5: `${tally.coreBuy}B/${tally.coreSell}S/${tally.coreWait}W`,
+        dominant: tally.dominant,
+        agreementPct: tally.agreementPct,
+        strengthLabel: tally.strengthLabel,
+        tools: tally.tools.map((t) => ({
+          label: t.label,
+          group: t.group,
+          vote: t.vote,
+          value: t.value,
+        })),
+      },
       headline: f?.headline,
       explanation: f?.explanation,
       warnings: f?.warnings ?? [],
